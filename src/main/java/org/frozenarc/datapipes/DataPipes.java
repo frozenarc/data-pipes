@@ -14,10 +14,15 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * Date: 26-12-2024 17:10
@@ -295,21 +300,70 @@ public class DataPipes implements WriterFinisherBuilder, JoinerReaderBuilder {
     }
 
     /**
-     * Shows the whole architecture, so one can verify end ot end before starting streaming
+     * Prints the whole network to standard output, so one can verify it end to end before starting streaming.
+     * Each line is one row. Each worker is shown with its kind (W writer, J joiner, R reader) and name.
+     * A worker covering several rows also shows, in brackets, the index of its streams for that row,
+     * e.g. {@code J validate[1]} means validate's {@code in[1]} / {@code out[1]} belong to that row.
+     * <pre>
+     * row 0:  W eu-orders --&gt; J validate[0] --&gt; J tee[0] --&gt; J gzip --&gt; R archive
+     * row 1:  W us-orders --&gt; J validate[1] --&gt; J tee[1] --&gt; R summary
+     * row 2:  W Idle      --&gt; J validate[2] --&gt; R rejects
+     * </pre>
      * @return instance of DataPipes to be called further methods from the class
      */
     public DataPipes displayNet() {
-        System.out.println();
-        for (List<WorkerWrapper> workerWrappers : net) {
-            for (WorkerWrapper worker : workerWrappers) {
-                System.out.print("--" + worker.getPrevPipedStreams().size() + "--");
-                System.out.print(worker);
-                System.out.print("--" + worker.getNextPipedStreams().size() + "--");
-            }
-            System.out.println();
-        }
-        System.out.println();
+        System.out.println(System.lineSeparator() + renderNet(net) + System.lineSeparator());
         return this;
+    }
+
+    private static String renderNet(List<List<WorkerWrapper>> net) {
+        Map<WorkerWrapper, Long> rowsPerWorker = net.stream()
+                                                    .flatMap(List::stream)
+                                                    .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+
+        // a worker's stream index for a row = how many earlier rows it already covers
+        Map<WorkerWrapper, Integer> nextIndex = new HashMap<>();
+        List<List<String>> cells = new ArrayList<>();
+        for (List<WorkerWrapper> row : net) {
+            List<String> rowCells = new ArrayList<>();
+            for (WorkerWrapper worker : row) {
+                int index = nextIndex.merge(worker, 1, Integer::sum) - 1;
+                rowCells.add(cell(worker, rowsPerWorker.get(worker), index));
+            }
+            cells.add(rowCells);
+        }
+
+        int[] widths = IntStream.range(0, cells.stream().mapToInt(List::size).max().orElse(0))
+                                .map(col -> cells.stream()
+                                                 .filter(row -> row.size() > col)
+                                                 .mapToInt(row -> row.get(col).length())
+                                                 .max()
+                                                 .orElse(0))
+                                .toArray();
+
+        int labelWidth = rowLabel(net.size() - 1).length();
+
+        return IntStream.range(0, cells.size())
+                        .mapToObj(row -> pad(rowLabel(row), labelWidth) + "  " + renderRow(cells.get(row), widths))
+                        .collect(Collectors.joining(System.lineSeparator()));
+    }
+
+    private static String cell(WorkerWrapper worker, long rows, int index) {
+        return worker.symbol() + " " + worker + (rows > 1 ? "[" + index + "]" : "");
+    }
+
+    private static String renderRow(List<String> row, int[] widths) {
+        return IntStream.range(0, row.size())
+                        .mapToObj(col -> col == row.size() - 1 ? row.get(col) : pad(row.get(col), widths[col]))
+                        .collect(Collectors.joining(" --> "));
+    }
+
+    private static String rowLabel(int row) {
+        return "row " + row + ":";
+    }
+
+    private static String pad(String text, int width) {
+        return text + " ".repeat(Math.max(0, width - text.length()));
     }
 
     /**

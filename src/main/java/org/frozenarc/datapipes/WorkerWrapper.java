@@ -2,6 +2,9 @@ package org.frozenarc.datapipes;
 
 import org.frozenarc.datapipes.common.StreamProcessException;
 import org.frozenarc.datapipes.common.StreamsWorker;
+import org.frozenarc.datapipes.joiner.StreamsJoiner;
+import org.frozenarc.datapipes.reader.StreamsReader;
+import org.frozenarc.datapipes.writer.StreamsWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -90,6 +93,23 @@ class WorkerWrapper {
 
     public String toString() {
         return worker.name();
+    }
+
+    /**
+     * Short symbol of the worker kind, used by {@link DataPipes#displayNet()}
+     * @return W for writer, J for joiner, R for reader, ? otherwise
+     */
+    String symbol() {
+        if (worker instanceof StreamsWriter) {
+            return "W";
+        }
+        if (worker instanceof StreamsJoiner) {
+            return "J";
+        }
+        if (worker instanceof StreamsReader) {
+            return "R";
+        }
+        return "?";
     }
 
     List<PipedStream> getPrevPipedStreams() {
