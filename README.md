@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img alt="Java 11+" src="https://img.shields.io/badge/Java-11%2B-orange">
+  <img alt="Java 25+" src="https://img.shields.io/badge/Java-25%2B-orange">
   <img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-blue">
   <img alt="Dependencies: SLF4J only" src="https://img.shields.io/badge/dependencies-SLF4J%20only-brightgreen">
   <img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-lightgrey">
@@ -63,7 +63,7 @@ You describe **the steps** and **how they connect**. data-pipes does the rest.
 - 🧩 **Works with everything you already use.** Every step is plain `InputStream` / `OutputStream`: GZIP, encryption, JSON or CSV parsers, file I/O, HTTP or S3 uploads, database blobs.
 - 🛡️ **Fails loudly, never hangs.** When one step fails, the steps connected to it are stopped too, and you get **one** exception that holds every error.
 - 👀 **See it before you run it.** Print the whole network and check the wiring first.
-- 🪶 **Tiny.** No framework, no runtime, no config files. Java 11 and SLF4J.
+- 🪶 **Tiny.** No framework, no runtime, no config files. Java 25 and SLF4J.
 
 ## Before and after
 
@@ -247,7 +247,7 @@ See [GETTING_STARTED](GETTING_STARTED.md#4-check-the-wiring-with-displaynet) for
 | `_4W_2M_1M_4R_Test`     | 4 writers → merged in pairs → merged all together → 4 readers    |
 | `DeadLockTest`          | (disabled) shows a deadlock and `closeAllPipedStreams()`         |
 
-Build and run them with `mvn test -Dgpg.skip`.
+Build and run them with `mvn test` (JDK 25).
 
 ## License
 

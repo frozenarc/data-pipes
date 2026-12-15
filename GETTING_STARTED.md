@@ -8,7 +8,7 @@ For the full story (`...Above()`, `no...()`, and a real-life project built step 
 
 ## 1. What you need
 
-- **Java 11** or newer
+- **Java 25** or newer
 - **Maven** (or any build tool that reads Maven dependencies)
 
 ## 2. Add the dependency
@@ -26,10 +26,10 @@ Or build it from source and install it into your local Maven repository:
 ```bash
 git clone https://github.com/frozenarc/data-pipes.git
 cd data-pipes
-mvn clean install -Dgpg.skip
+mvn clean install
 ```
 
-> **Logging:** data-pipes logs through SLF4J and brings Logback with it as a `runtime` dependency. If your app uses a different logging library, exclude `ch.qos.logback:logback-classic` and `ch.qos.logback:logback-core`.
+> **Logging:** data-pipes logs through the SLF4J API only. Add the SLF4J provider your app already uses (Logback, Log4j 2, `slf4j-simple`, ...). Without one, SLF4J prints a one-time warning and the library logs nothing.
 
 ## 3. Your first pipeline
 
@@ -262,4 +262,4 @@ Always throw `WriteException`, `JoinException` or `ReadException` from your work
 | fill a row that has no source or no destination      | [Tutorial §8: No](TUTORIAL.md#8-no-an-empty-place)                 |
 | see a real project built step by step                | [Tutorial Part 3: the order pipeline](TUTORIAL.md#13-the-story)   |
 | avoid pipelines that get stuck                       | [Tutorial §19: Deadlocks](TUTORIAL.md#19-why-this-pipeline-does-not-get-stuck) |
-| run the order pipeline right now                     | `mvn test -Dgpg.skip -Dtest=OrderPipelineTest`                     |
+| run the order pipeline right now                     | `mvn test -Dtest=OrderPipelineTest`                                |

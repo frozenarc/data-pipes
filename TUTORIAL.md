@@ -6,7 +6,7 @@ This tutorial has three parts:
 - **Part 2: Above and No.** The two ideas that let rows talk to each other, shown with small examples.
 - **Part 3: A real project.** We build an order-processing pipeline step by step. Most of the tutorial is here.
 
-All code runs on Java 11+.
+All code runs on Java 25+.
 
 ---
 
