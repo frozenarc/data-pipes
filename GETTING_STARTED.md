@@ -2,7 +2,7 @@
 
 This page takes you from zero to a running pipeline in a few minutes, and shows you how to check your wiring with `displayNet()`.
 
-For the full story (combine, idle, and a real-life project built step by step), continue with the [TUTORIAL](TUTORIAL.md).
+For the full story (`...Above()`, `no...()`, and a real-life project built step by step), continue with the [TUTORIAL](TUTORIAL.md).
 
 ---
 
@@ -17,7 +17,7 @@ For the full story (combine, idle, and a real-life project built step by step), 
 <dependency>
     <groupId>org.frozenarc</groupId>
     <artifactId>data-pipes</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
 </dependency>
 ```
 
@@ -172,66 +172,63 @@ row 0:  W read --> J upper --> R print
 | `W` / `J` / `R`  | The kind of worker: **W**riter, **J**oiner or **R**eader.               |
 | `read`, `upper`… | The name you gave the worker.                                            |
 | `-->`            | A pipe: data flows from left to right.                                   |
-| `Idle`           | A placeholder worker made by `writerIdle()`, `joinerIdle()` or `readerIdle()`. |
-| `[0]`, `[1]`, …  | Only on a worker that covers more than one row (made with `...Combine()`). The number is the index this row uses in that worker's `in[]` and `out[]`. |
+| `(none)`         | An empty place made by `noWriter()`, `noJoiner()` or `noReader()`. Nothing runs there. |
+| `+---+` box      | A worker that covers more than one row (made with `...Above()`), drawn **once**, across those rows. |
 
-The columns are lined up, so a worker that covers several rows sits in a straight vertical line.
+### Reading a box
 
-### Example: a worker that covers two rows
+A box is one worker. Its rows give the index into its arrays: the **top** row of the box uses `in[0]` and `out[0]`, the next row `in[1]` and `out[1]`, and so on.
 
 A joiner that splits one stream into two:
 
 ```
-row 0:  [source] ───> ┌───────┐ ───> [X]
-                      │ split │
-row 1:  (idle)   ───> └───────┘ ───> [Y]
-```
-
-`displayNet()` prints:
-
-```
-row 0:  W source --> J split[0] --> R X
-row 1:  W Idle   --> J split[1] --> R Y
+row 0:  W source --> +---------+ --> R X
+                     | J split |
+row 1:  W (none) --> +---------+ --> R Y
 ```
 
 Read it like this:
 
-- `split` appears in both rows, so it is **one** worker covering two rows.
-- `split[0]`: in row 0, `split` reads `in[0]` (from `source`) and writes `out[0]` (to `X`).
-- `split[1]`: in row 1, `split` reads `in[1]` (from the idle writer, which is empty) and writes `out[1]` (to `Y`).
+- `split` is **one** worker covering rows 0 and 1.
+- Row 0 is its top row: `split` reads `in[0]` (from `source`) and writes `out[0]` (to `X`).
+- Row 1 is its second row: `split` reads `in[1]` (empty, because row 1 has no writer) and writes `out[1]` (to `Y`).
 
-So the code of `split` must write to `out[0]` for X and to `out[1]` for Y. **The numbers in brackets tell you which array index to use.**
+So the code of `split` must write to `out[0]` for X and to `out[1]` for Y.
 
 ### Example: the order pipeline from the tutorial
 
 ```
-row 0:  W eu-orders --> J validate[0] --> J tee[0]  --> J gzip    --> R archive
-row 1:  W us-orders --> J validate[1] --> J tee[1]  --> R summary
-row 2:  W Idle      --> J validate[2] --> R rejects
+row 0:  W eu-orders --> +------------+ --> +-------+ --> J gzip    --> R archive
+                        |            |     | J tee |
+row 1:  W us-orders --> | J validate | --> +-------+ --> R summary
+                        |            |
+row 2:  W (none)    --> +------------+ --> R rejects
 ```
 
 - `validate` covers rows 0 to 2: it has `in[0..2]` and `out[0..2]`.
 - `tee` covers rows 0 and 1: it has `in[0..1]` and `out[0..1]`.
-- `gzip` covers only row 0, so it has no brackets: just `in[0]` and `out[0]`.
-- Row 2 has no source of its own, so it starts with an `Idle` writer.
+- `gzip` covers only row 0, so it is not a box: just `in[0]` and `out[0]`.
+- Row 2 has no source of its own (`noWriter()`), so `validate`'s `in[2]` is empty.
 
 ### Spotting mistakes
 
-The builder checks very little, so `displayNet()` is your best friend. Look for:
+The builder checks every `...Above()` call. If there is no worker of the right kind above, building stops with a `DataPipeException` that says where and what it found:
+
+```
+row 1, position 2: joinerAbove() found reader "R" above, expected a joiner
+row 1, position 2: joinerAbove() found nothing above, row 0 is shorter
+row 2, position 1: joinerAbove() found an empty place above (noJoiner()), there is no joiner to reuse
+```
+
+Positions count from 0, like the rows: position 0 is the writer.
+
+Some mistakes are still valid networks, just not the one you meant. `displayNet()` shows them:
 
 | What you see                                    | What it means                                                                 |
 |-------------------------------------------------|-------------------------------------------------------------------------------|
-| an `R` in the middle of a row                   | a `joinerCombine()` attached to a **reader** in the row above, not a joiner. Data in that row will be lost. |
-| a worker without brackets where you expected a combine | you created a **new** worker (`joiner(...)`) instead of combining (`joinerCombine()`). |
-| the same name with brackets where you expected two workers | you combined when you meant to create a new worker.                |
-| a bracket number different from what your code uses | your worker reads or writes the wrong `in[i]` / `out[i]`.               |
-
-Example of the first mistake. The row above ends with reader `R` at position 1, and row 1 calls `joinerCombine()` at position 1:
-
-```
-row 0:  W A --> R R[0]
-row 1:  W B --> R R[1] --> R Y        <- R is a reader, but it sits where a joiner should be
-```
+| two separate workers where you expected one box | you created a **new** worker (`joiner(...)`) instead of reusing the one above (`joinerAbove()`). |
+| a box where you expected two separate workers   | you used `...Above()` when you meant to create a new worker.                  |
+| a box covering more or fewer rows than your code expects | your worker reads or writes the wrong `in[i]` / `out[i]`.            |
 
 > **Tip:** draw your network first (boxes and arrows on paper are fine), then compare the drawing with `displayNet()` line by line. It takes seconds and saves a lot of debugging.
 
@@ -261,8 +258,8 @@ Always throw `WriteException`, `JoinException` or `ReadException` from your work
 | You want to…                                         | Read                                                              |
 |------------------------------------------------------|-------------------------------------------------------------------|
 | run several pipelines side by side                   | [Tutorial §6: Many rows](TUTORIAL.md#6-many-rows)                 |
-| split, merge or route data between rows             | [Tutorial §7: Combine](TUTORIAL.md#7-combine-one-worker-more-than-one-row) |
-| fill a row that has no source or no destination      | [Tutorial §8: Idle](TUTORIAL.md#8-idle-an-empty-placeholder)      |
+| split, merge or route data between rows             | [Tutorial §7: Above](TUTORIAL.md#7-above-one-worker-more-than-one-row) |
+| fill a row that has no source or no destination      | [Tutorial §8: No](TUTORIAL.md#8-no-an-empty-place)                 |
 | see a real project built step by step                | [Tutorial Part 3: the order pipeline](TUTORIAL.md#13-the-story)   |
 | avoid pipelines that get stuck                       | [Tutorial §19: Deadlocks](TUTORIAL.md#19-why-this-pipeline-does-not-get-stuck) |
 | run the order pipeline right now                     | `mvn test -Dgpg.skip -Dtest=OrderPipelineTest`                     |

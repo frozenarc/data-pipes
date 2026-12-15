@@ -4,7 +4,7 @@ import org.frozenarc.datapipes.reader.ReadException;
 import org.frozenarc.datapipes.reader.StreamsReader;
 import org.frozenarc.datapipes.writer.StreamsWriter;
 import org.frozenarc.datapipes.writer.WriteException;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -66,7 +66,7 @@ public class DeadLockTest {
         CompletableFuture<Void> futures = CompletableFuture.allOf(CompletableFuture.runAsync(() -> {
             try {
                 net.writer(writer).reader(reader)
-                   .writerCombine().readerCombine()
+                   .writerAbove().readerAbove()
                    .done()
                    .displayNet()
                    .doStream();

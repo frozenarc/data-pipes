@@ -7,7 +7,7 @@
 
 <p align="center">
   <img alt="Java 11+" src="https://img.shields.io/badge/Java-11%2B-orange">
-  <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-blue">
+  <img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-blue">
   <img alt="Dependencies: SLF4J only" src="https://img.shields.io/badge/dependencies-SLF4J%20only-brightgreen">
   <img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-lightgrey">
 </p>
@@ -149,7 +149,7 @@ Independent pipelines in one call, all running in parallel, with one place to co
 
 <p align="center">
   <b>🚀 <a href="GETTING_STARTED.md">GETTING STARTED</a></b>: install it and run your first pipeline in minutes<br>
-  <b>📘 <a href="TUTORIAL.md">TUTORIAL</a></b>: combine, idle, and the order pipeline above built step by step
+  <b>📘 <a href="TUTORIAL.md">TUTORIAL</a></b>: <code>...Above()</code>, <code>no...()</code>, and the order pipeline above built step by step
 </p>
 
 ---
@@ -170,15 +170,15 @@ Pass a lambda plus a name, or a class that implements `StreamsWriter`, `StreamsJ
 
 A **row** is `writer → joiners (zero or more) → reader`. Every new `.writer(...)` starts a new row below the previous one. Each worker runs on its own thread.
 
-### Combine: one worker, more than one row
+### Above: one worker, more than one row
 
-A normal call creates a **new** worker. A `...Combine()` call does **not**. It takes a worker from the **row directly above** and connects it to this row too. It is still one worker: its code runs once, on one thread, with more pipes.
+A normal call creates a **new** worker. A `...Above()` call does **not**. It takes the worker from the **row directly above** and connects it to this row too. It is still one worker: its code runs once, on one thread, with more pipes.
 
-| Call              | Which worker it reuses                                 | What that worker gets              |
-|-------------------|--------------------------------------------------------|------------------------------------|
-| `writerCombine()` | the writer of the row above                            | 1 more output                      |
-| `joinerCombine()` | the worker in the row above **at the same position**   | 1 more input **and** 1 more output |
-| `readerCombine()` | the reader that ends the row above (any position)      | 1 more input                       |
+| Call            | Which worker it reuses                                 | What that worker gets              |
+|-----------------|--------------------------------------------------------|------------------------------------|
+| `writerAbove()` | the writer of the row above                            | 1 more output                      |
+| `joinerAbove()` | the joiner in the row above **at the same position**   | 1 more input **and** 1 more output |
+| `readerAbove()` | the reader that ends the row above (any position)      | 1 more input                       |
 
 ```
 row 0:  [A] ───> ┌───┐ ───> [X]        J: in[0] from A,  out[0] to X
@@ -188,34 +188,40 @@ row 1:  [B] ───> └───┘ ───> [Y]        J: in[1] from B,  o
 
 **Index rule:** new pipes are added at the end of the arrays, so `in[i]` and `out[i]` belong to the worker's i-th row, counted from its top row and starting at 0.
 
-### Idle: an empty placeholder
+Each `...Above()` call is checked while you build. If there is no worker of the right kind above, it throws a `DataPipeException` that says what it found, for example:
 
-Every row must start with a writer and end with a reader. When a row has no real source or no real destination, use an idle worker.
+```
+row 1, position 2: joinerAbove() found reader "R" above, expected a joiner
+```
 
-An idle worker is a **real worker with empty code**. Each call creates a new one, named `Idle`, with its own thread. Its code returns at once, and then the library closes its pipes. So:
+### No: an empty place
 
-- its **outputs** are empty: the next worker sees "end of data" at once;
-- its **inputs** are closed: anything written into them fails with `Pipe closed`, or is silently lost.
+Every row starts with a writer and ends with a reader. When a row has no source, no destination, or nothing to do at some position, leave that place empty with `noWriter()`, `noJoiner()` or `noReader()`.
 
-| Call           | Inputs              | Outputs | Use it when…                                                       |
-|----------------|---------------------|---------|--------------------------------------------------------------------|
-| `writerIdle()` | none                | empty   | a row has no source                                                |
-| `joinerIdle()` | closed: don't write | empty   | a row has nothing to do at this position (does **not** pass data through) |
-| `readerIdle()` | closed: don't write | none    | a row has no destination                                           |
+An empty place is **not a worker**: nothing runs there and it takes no thread. The neighbouring worker still gets a stream for that row, and that stream does nothing:
+
+| Call         | The worker before it…          | The worker after it…                     | Use it when…               |
+|--------------|--------------------------------|------------------------------------------|----------------------------|
+| `noWriter()` | (none)                         | reads an empty stream ("end of data" at once) | a row has no source   |
+| `noJoiner()` | writes into nowhere: bytes are dropped | reads an empty stream            | a row has nothing to do at this position (it does **not** pass data through) |
+| `noReader()` | writes into nowhere: bytes are dropped | (none)                           | a row has no destination   |
 
 ```
 row 0:  [source] ───> ┌───────┐ ───> [X]      row 1 exists only to carry
                       │ split │                split's second output,
-row 1:  (idle)   ───> └───────┘ ───> [Y]      so it starts with an idle writer
+row 1:  (none)   ───> └───────┘ ───> [Y]      so it has no writer
 ```
 
 ### Checking a network
 
-`displayNet()` prints the network before it runs: one line per row, each worker with its kind (`W` writer, `J` joiner, `R` reader) and name. A worker that covers several rows shows, in brackets, the `in[i]` / `out[i]` index it uses for that row:
+`displayNet()` prints the network before it runs: one line per row, each worker with its kind (`W` writer, `J` joiner, `R` reader) and name. An empty place shows as `(none)`. A worker that covers several rows is drawn **once**, as a box across those rows; its top row uses `in[0]` / `out[0]`, the next row `in[1]` / `out[1]`:
 
 ```
-row 0:  W source --> J split[0] --> R X
-row 1:  W Idle   --> J split[1] --> R Y
+row 0:  W eu-orders --> +------------+ --> +-------+ --> J gzip    --> R archive
+                        |            |     | J tee |
+row 1:  W us-orders --> | J validate | --> +-------+ --> R summary
+                        |            |
+row 2:  W (none)    --> +------------+ --> R rejects
 ```
 
 See [GETTING_STARTED](GETTING_STARTED.md#4-check-the-wiring-with-displaynet) for how to read it and spot mistakes.
@@ -224,8 +230,8 @@ See [GETTING_STARTED](GETTING_STARTED.md#4-check-the-wiring-with-displaynet) for
 
 - **Errors.** Throw `WriteException`, `JoinException` or `ReadException` from your workers. The failed worker's pipes are closed so its neighbours stop too, and `doStream()` throws one `DataPipeException` with the first error as the cause and the rest as suppressed. Unchecked exceptions are not collected this way: the next worker sees a normal "end of data". Avoid them.
 - **Deadlocks.** Pipes hold 1 KB. If one worker writes a lot to `out[0]` before `out[1]`, and the other side reads `in[1]` before `in[0]`, both wait forever. Keep the orders the same, mix the pipes, or give each pipe its own reader. `closeAllPipedStreams()` can break a stuck network.
-- **Your own thread pool.** `doStream(executor)` needs a pool that can run every worker at the same time, idle workers included.
-- **The builder checks very little.** If the row above is too short, `joinerCombine()` throws `IndexOutOfBoundsException`. If it has a reader at that position, `joinerCombine()` silently connects to that reader. Always look at `displayNet()`.
+- **Your own thread pool.** `doStream(executor)` needs a pool that can run every worker at the same time. Empty places (`no...()`) don't count.
+- **Upgrading from 1.1.0.** `...Combine()` was renamed to `...Above()`, and `...Idle()` to `no...()`. The old names are gone, so rename the calls when you upgrade.
 
 ## Examples in this repository
 

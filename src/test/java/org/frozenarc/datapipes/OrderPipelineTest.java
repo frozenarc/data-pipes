@@ -6,7 +6,7 @@ import org.frozenarc.datapipes.reader.ReadException;
 import org.frozenarc.datapipes.reader.StreamsReaderFI;
 import org.frozenarc.datapipes.writer.StreamsWriterFI;
 import org.frozenarc.datapipes.writer.WriteException;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -35,7 +35,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  *                          │          │      │ tee │
  * row 1:  [us-orders] ───> │ validate │ ───> └─────┘ ───> [summary]
  *                          │          │
- * row 2:  (idle)      ───> └──────────┘ ───> [rejects]
+ * row 2:  (none)      ───> └──────────┘ ───> [rejects]
  * </pre>
  */
 public class OrderPipelineTest {
@@ -83,7 +83,7 @@ public class OrderPipelineTest {
 
     // ---------- joiners ----------
 
-    // Reads every input, one after another (idle inputs are simply empty).
+    // Reads every input, one after another (the noWriter() input is simply empty).
     // Good lines -> out[0], bad lines -> the last output.
     private static final StreamsJoinerFI VALIDATE = (in, out) -> {
         try (BufferedWriter valid = text(out[0]);
@@ -170,11 +170,11 @@ public class OrderPipelineTest {
                      .joiner("gzip", GZIP)
                      .reader("archive", fileSink(archive))
                  .writer("us-orders", fileSource(input.resolve("orders-us.csv")))
-                     .joinerCombine()                    // validate continues into this row
-                     .joinerCombine()                    // tee continues into this row
+                     .joinerAbove()                      // validate continues into this row
+                     .joinerAbove()                      // tee continues into this row
                      .reader("summary", SUMMARY)
-                 .writerIdle()                           // no third source: placeholder
-                     .joinerCombine()                    // validate continues into this row too
+                 .noWriter()                             // no third source: validate reads an empty stream here
+                     .joinerAbove()                      // validate continues into this row too
                      .reader("rejects", fileSink(rejected))
                  .done()
                  .displayNet()

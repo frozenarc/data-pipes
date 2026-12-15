@@ -6,7 +6,7 @@ import org.frozenarc.datapipes.reader.ReadException;
 import org.frozenarc.datapipes.reader.StreamsReaderFI;
 import org.frozenarc.datapipes.writer.StreamsWriterFI;
 import org.frozenarc.datapipes.writer.WriteException;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 

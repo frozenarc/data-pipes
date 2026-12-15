@@ -28,34 +28,32 @@ public interface WriterBuilder extends WriterFirstPipeBuilder {
      */
     JoinerReaderBuilder writer(String name, StreamsWriterFI writerFI) throws DataPipeException;
 
-    /**
-     * The method returns idle writer, this could be used when next worker going to work on non-idle pipe and about to spread data onto multiple streams
-     * @param _a the alignment parameter only available to arrange one worker below previous one, so whole structure would become easy to verify.
-     * @return instance of JoinerReaderBuilder, so only joining and reading related method would be exposed
-     * @throws DataPipeException e
-     */
-    JoinerReaderBuilder writerIdle(String _a) throws DataPipeException;
 
     /**
-     * The method returns idle writer, this could be used when next worker going to work on non-idle pipe and about to spread data onto multiple streams
-     * @return instance of JoinerReaderBuilder, so only joining and reading related method would be exposed
-     * @throws DataPipeException e
+     * No writer in this row: the next worker reads an empty stream for this row. No worker and no thread is created.
+     * @return instance of JoinerReaderBuilder
      */
-    JoinerReaderBuilder writerIdle() throws DataPipeException;
+    JoinerReaderBuilder noWriter();
 
     /**
-     * The method combines current writer to above one so pipe would go through that writer, so above writer can cross transfer data.
-     * @return instance of JoinerReaderBuilder, so only joining and reading related method would be exposed
-     * @throws DataPipeException e
+     * Same as noWriter()
+     * @param _a the alignment parameter only available to arrange one worker below above one
+     * @return instance of JoinerReaderBuilder
      */
-    JoinerReaderBuilder writerCombine() throws DataPipeException;
+    JoinerReaderBuilder noWriter(String _a);
 
     /**
-     * The method combines current writer to above one so pipe would go through that writer, so above writer can cross transfer data.
-     * @param _a the alignment parameter only available to arrange one worker below above one, so whole structure would become easy to verify.
-     * @return instance of JoinerReaderBuilder, so only joining and reading related method would be exposed
-     * @throws DataPipeException e
+     * The writer of the row above also writes this row: it gets one more output stream.
+     * @return instance of JoinerReaderBuilder
+     * @throws DataPipeException when the row above has no writer to reuse
      */
-    JoinerReaderBuilder writerCombine(String _a) throws DataPipeException;
+    JoinerReaderBuilder writerAbove() throws DataPipeException;
 
+    /**
+     * Same as writerAbove()
+     * @param _a the alignment parameter only available to arrange one worker below above one
+     * @return instance of JoinerReaderBuilder
+     * @throws DataPipeException when the row above has no writer to reuse
+     */
+    JoinerReaderBuilder writerAbove(String _a) throws DataPipeException;
 }

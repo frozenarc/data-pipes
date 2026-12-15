@@ -6,7 +6,7 @@ import org.frozenarc.datapipes.reader.ReadException;
 import org.frozenarc.datapipes.reader.StreamsReaderFI;
 import org.frozenarc.datapipes.writer.StreamsWriterFI;
 import org.frozenarc.datapipes.writer.WriteException;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 
@@ -69,9 +69,9 @@ public class _4W_2M_1M_4R_Test {
     public void test() throws Exception {
         DataPipes.init()
                  .writer("ABCD", getWriter("ABCD")).joiner("ABCDEFGH", joinerFI1).joiner("ALL", joinerFI2).reader("ABCD", readerFI)
-                 .writer("EFGH", getWriter("EFGH")).joinerCombine("------------- ").joinerCombine("--------- ").reader("EFGH", readerFI)
-                 .writer("IJKL", getWriter("IJKL")).joiner("IJKLMNOP", joinerFI1).joinerCombine("--------- ").reader("IJKL", readerFI)
-                 .writer("MNOP", getWriter("MNOP")).joinerCombine("------------- ").joinerCombine("--------- ").reader("MNOP", readerFI)
+                 .writer("EFGH", getWriter("EFGH")).joinerAbove("--------------- ").joinerAbove("----------- ").reader("EFGH", readerFI)
+                 .writer("IJKL", getWriter("IJKL")).joiner("IJKLMNOP", joinerFI1).joinerAbove("----------- ").reader("IJKL", readerFI)
+                 .writer("MNOP", getWriter("MNOP")).joinerAbove("--------------- ").joinerAbove("----------- ").reader("MNOP", readerFI)
                  .done()
                  .displayNet()
                  .doStream();

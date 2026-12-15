@@ -24,22 +24,47 @@ class WorkerWrapper {
 
     private static final Logger log = LoggerFactory.getLogger(WorkerWrapper.class);
 
-    private final List<PipedStream> prevPipedStreams;
+    private final List<Pipe> prevPipedStreams;
     private final StreamsWorker worker;
-    private final List<PipedStream> nextPipedStreams;
+    private final List<Pipe> nextPipedStreams;
+    private final boolean placeholder;
 
     WorkerWrapper(StreamsWorker worker) {
+        this(worker, false);
+    }
+
+    private WorkerWrapper(StreamsWorker worker, boolean placeholder) {
         this.worker = worker;
+        this.placeholder = placeholder;
         this.prevPipedStreams = new ArrayList<>();
         this.nextPipedStreams = new ArrayList<>();
     }
 
-    void addPrevPipedStream(PipedStream pipedStream) {
+    /**
+     * An empty place in the grid (noWriter, noJoiner, noReader): shown by displayNet, but never run, so it has no thread
+     */
+    static WorkerWrapper placeholder(StreamsWorker kind) {
+        return new WorkerWrapper(kind, true);
+    }
+
+    boolean isPlaceholder() {
+        return placeholder;
+    }
+
+    void addPrevPipedStream(Pipe pipedStream) {
         prevPipedStreams.add(pipedStream);
     }
 
-    void addNextPipedStream(PipedStream pipedStream) {
+    void addNextPipedStream(Pipe pipedStream) {
         nextPipedStreams.add(pipedStream);
+    }
+
+    /**
+     * Swaps the output of the latest row for another pipe
+     * @return the pipe taken out
+     */
+    Pipe replaceNextPipedStream(Pipe pipedStream) {
+        return nextPipedStreams.set(nextPipedStreams.size() - 1, pipedStream);
     }
 
     void callWorker() throws StreamProcessException {
@@ -64,7 +89,7 @@ class WorkerWrapper {
         return inputStreams;
     }
 
-    PipedStream getNextPipedStream() {
+    Pipe getNextPipedStream() {
         return nextPipedStreams.get(nextPipedStreams.size() - 1);
     }
 
@@ -80,10 +105,10 @@ class WorkerWrapper {
                                                   expConsumer.accept(ex);
                                                   log.error("{}: {}: error ", worker.type(), worker.name(), ex);
                                               } finally {
-                                                  for (PipedStream ps : prevPipedStreams) {
+                                                  for (Pipe ps : prevPipedStreams) {
                                                       ps.closeAfterRead(error);
                                                   }
-                                                  for (PipedStream ps : nextPipedStreams) {
+                                                  for (Pipe ps : nextPipedStreams) {
                                                       ps.closeAfterWrite(error);
                                                   }
                                               }
@@ -112,11 +137,11 @@ class WorkerWrapper {
         return "?";
     }
 
-    List<PipedStream> getPrevPipedStreams() {
+    List<Pipe> getPrevPipedStreams() {
         return prevPipedStreams;
     }
 
-    List<PipedStream> getNextPipedStreams() {
+    List<Pipe> getNextPipedStreams() {
         return nextPipedStreams;
     }
 

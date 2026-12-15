@@ -9,7 +9,7 @@ import org.frozenarc.datapipes.reader.StreamsReaderFI;
 import org.frozenarc.datapipes.writer.StreamsWriter;
 import org.frozenarc.datapipes.writer.StreamsWriterFI;
 import org.frozenarc.datapipes.writer.WriteException;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -110,7 +110,7 @@ public class _1_2M_2_Test {
     public void test() throws Exception {
         DataPipes.init()
                  .writer("hello", writerFI).joiner("hello", joinerFI).reader("hello", readerFI)
-                 .writerIdle("--------------").joinerCombine("----------").reader("hello", readerFI)
+                 .noWriter("----------------").joinerAbove("------------").reader("hello", readerFI)
                  .done()
                  .displayNet()
                  .doStream();

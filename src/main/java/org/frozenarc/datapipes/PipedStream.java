@@ -11,7 +11,7 @@ import java.io.PipedOutputStream;
  * Date: 01-01-2025 13:24
  * Author: manan
  */
-class PipedStream {
+class PipedStream implements Pipe {
 
     private PipedOutputStream outputStream;
     private PipedInputStream inputStream;
@@ -41,6 +41,7 @@ class PipedStream {
         }
     }
 
+    @Override
     public void close() throws DataPipeException {
         try {
             outputStream.close();
@@ -50,6 +51,7 @@ class PipedStream {
         }
     }
 
+    @Override
     public void closeAfterWrite(boolean error) {
         try {
             outputStream.close();
@@ -61,6 +63,7 @@ class PipedStream {
         }
     }
 
+    @Override
     public void closeAfterRead(boolean error) {
         try {
             if (error) {
@@ -72,10 +75,12 @@ class PipedStream {
         }
     }
 
+    @Override
     public PipedOutputStream getOutputStream() {
         return outputStream;
     }
 
+    @Override
     public PipedInputStream getInputStream() {
         return inputStream;
     }

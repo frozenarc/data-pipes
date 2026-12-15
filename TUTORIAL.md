@@ -3,7 +3,7 @@
 This tutorial has three parts:
 
 - **Part 1: Basics.** What the library does, and your first pipe.
-- **Part 2: Combine and Idle.** The two ideas that let rows talk to each other, shown with small examples.
+- **Part 2: Above and No.** The two ideas that let rows talk to each other, shown with small examples.
 - **Part 3: A real project.** We build an order-processing pipeline step by step. Most of the tutorial is here.
 
 All code runs on Java 11+.
@@ -16,7 +16,7 @@ Every network in this tutorial has a diagram. They all use the same symbols:
 
 ```
 [name]       a worker
-(idle)       an idle worker: a placeholder that does nothing
+(none)       an empty place: no worker there (see section 8)
 ───>         a pipe: bytes flow left to right
 
 ┌──────┐
@@ -123,7 +123,7 @@ The example above prints:
 row 0:  W hello --> J copy --> R print
 ```
 
-Each line is one row. Each worker is shown with a letter for its kind (`W` writer, `J` joiner, `R` reader) and its name. Once you use combines in Part 2, you'll also see numbers in brackets. Those are explained in [section 7](#7-combine-one-worker-more-than-one-row).
+Each line is one row. Each worker is shown with a letter for its kind (`W` writer, `J` joiner, `R` reader) and its name. Once a worker covers more than one row (Part 2), it is drawn once, as a box across those rows. That is explained in [section 7](#7-above-one-worker-more-than-one-row).
 
 Always look at this output before you run a new network. If it doesn't match your drawing, the network is not wired the way you think. [GETTING_STARTED](GETTING_STARTED.md#4-check-the-wiring-with-displaynet) has more on reading it.
 
@@ -173,7 +173,7 @@ DataPipes.init()
 
 ---
 
-# Part 2: Combine and Idle
+# Part 2: Above and No
 
 ## 6. Many rows
 
@@ -206,20 +206,20 @@ DataPipes.init()
 
 That gives 9 workers and 9 threads. The rows don't know about each other; they just run at the same time.
 
-Rows that never touch each other aren't very interesting. **Combine** is how rows share data.
+Rows that never touch each other aren't very interesting. **`...Above()`** is how rows share data.
 
-## 7. Combine: one worker, more than one row
+## 7. Above: one worker, more than one row
 
 ### The short version
 
 > **A normal call creates a new worker.**
-> **A `...Combine()` call does not create a new worker. It takes a worker from the row directly above and connects it to this row too.**
+> **A `...Above()` call does not create a new worker. It takes the worker from the row directly above and connects it to this row too.**
 
 That worker is still **one** worker. It runs **once**, on **one** thread, but now it has more pipes.
 
 ```java
-.writer("A", a).joiner("J", j)  .reader("X", x)   // row 0: creates J
-.writer("B", b).joinerCombine() .reader("Y", y)   // row 1: J again, not a new joiner
+.writer("A", a).joiner("J", j).reader("X", x)   // row 0: creates J
+.writer("B", b).joinerAbove() .reader("Y", y)   // row 1: the J above, not a new joiner
 ```
 
 ```
@@ -236,23 +236,24 @@ First, compare with a **normal** call. When you write `.joiner("J", j)`, the lib
 2. connects the pipe coming from the previous worker in this row to `J` as an input;
 3. creates a **new pipe** for `J`'s output, which goes to the next worker in this row.
 
-A **combine** call does the same steps 2 and 3, but **skips step 1**. Instead of creating a new worker, it picks one that already exists in the row above. Each kind of combine picks a different worker and adds different pipes:
+An `...Above()` call does the same steps 2 and 3, but **skips step 1**. Instead of creating a new worker, it picks the one that already exists in the row above. Each of the three picks a different worker and adds different pipes:
 
-| Call              | Which worker it picks                                                       | What it adds to that worker                                                 |
-|-------------------|-----------------------------------------------------------------------------|-----------------------------------------------------------------------------|
-| `writerCombine()` | the **writer** of the row above                                             | **1 output**: a new pipe that starts this row                               |
-| `joinerCombine()` | the worker in the row above **at the same position** (same column)          | **1 input** (from the previous worker in this row) **and 1 output** (to the next worker in this row) |
-| `readerCombine()` | the **reader** that ends the row above (it does not need the same position) | **1 input** (from the previous worker in this row)                          |
+| Call            | Which worker it picks                                                       | What it adds to that worker                                                 |
+|-----------------|-----------------------------------------------------------------------------|-----------------------------------------------------------------------------|
+| `writerAbove()` | the **writer** of the row above                                             | **1 output**: a new pipe that starts this row                               |
+| `joinerAbove()` | the **joiner** in the row above **at the same position** (same column)      | **1 input** (from the previous worker in this row) **and 1 output** (to the next worker in this row) |
+| `readerAbove()` | the **reader** that ends the row above (it does not need the same position) | **1 input** (from the previous worker in this row)                          |
 
 New pipes are always added **at the end** of the worker's `in[]` / `out[]` arrays. That gives us:
 
 > **The index rule:** for a worker that covers several rows, `in[i]` and `out[i]` belong to its i-th row, counted from its top row and starting at 0.
 
-`displayNet()` prints that index for you, in brackets after the worker's name:
+`displayNet()` draws such a worker once, as a box across its rows. Read the index from the box: its top row is 0, the next is 1, and so on.
 
 ```
-row 0:  W A --> J J[0] --> R X        <- J uses in[0] and out[0] for this row
-row 1:  W B --> J J[1] --> R Y        <- J uses in[1] and out[1] for this row
+row 0:  W A --> +-----+ --> R X        <- J uses in[0] and out[0] for this row
+                | J J |
+row 1:  W B --> +-----+ --> R Y        <- J uses in[1] and out[1] for this row
 ```
 
 ### Before and after, step by step
@@ -262,7 +263,7 @@ Building the example above one call at a time:
 | After this call            | `J` has                                               |
 |----------------------------|-------------------------------------------------------|
 | `.joiner("J", j)` (row 0)  | `in[0]` from A, `out[0]` to X                         |
-| `.joinerCombine()` (row 1) | `in[0]` from A, **`in[1]` from B**, `out[0]` to X, **`out[1]` to Y** |
+| `.joinerAbove()` (row 1)   | `in[0]` from A, **`in[1]` from B**, `out[0]` to X, **`out[1]` to Y** |
 
 When the network runs, `J`'s code is called **once** with both arrays:
 
@@ -275,13 +276,13 @@ StreamsJoinerFI j = (in, out) -> {
 
 Your code decides what to do with them: copy, merge, split, swap, ignore. The library only does the wiring.
 
-### The three combines in pictures
+### The three in pictures
 
-**`writerCombine()`**: one writer sends data into several rows.
+**`writerAbove()`**: one writer sends data into several rows.
 
 ```java
 .writer("W", w).reader("X", x)
-.writerCombine().reader("Y", y)        // W gets out[1]
+.writerAbove() .reader("Y", y)        // W gets out[1]
 ```
 
 ```
@@ -290,13 +291,13 @@ row 0:  ┌───┐ ───> [X]          W writes out[0] for X
 row 1:  └───┘ ───> [Y]
 ```
 
-**`joinerCombine()`**: one joiner sits across several rows. It always gets an input **and** an output for the new row, so a combined joiner always has as many inputs as outputs.
+**`joinerAbove()`**: one joiner sits across several rows. It always gets an input **and** an output for the new row, so a joiner that covers several rows always has as many inputs as outputs.
 
-**`readerCombine()`**: one reader takes data from several rows.
+**`readerAbove()`**: one reader takes data from several rows.
 
 ```java
 .writer("A", a).reader("R", r)
-.writer("B", b).readerCombine()        // R gets in[1]
+.writer("B", b).readerAbove()        // R gets in[1]
 ```
 
 ```
@@ -307,12 +308,12 @@ row 1:  [B] ───> └───┘
 
 ### Covering more rows
 
-Each combine adds **one** row. To cover 3 rows, combine twice; to cover 4 rows, combine three times:
+Each `...Above()` adds **one** row. To cover 3 rows, call it twice; to cover 4 rows, three times:
 
 ```java
-.writer("A", a).joiner("J", j)  .reader("X", x)
-.writer("B", b).joinerCombine() .reader("Y", y)    // J: 2 inputs, 2 outputs
-.writer("C", c).joinerCombine() .reader("Z", z)    // J: 3 inputs, 3 outputs
+.writer("A", a).joiner("J", j).reader("X", x)
+.writer("B", b).joinerAbove() .reader("Y", y)    // J: 2 inputs, 2 outputs
+.writer("C", c).joinerAbove() .reader("Z", z)    // J: 3 inputs, 3 outputs
 ```
 
 ```
@@ -323,109 +324,103 @@ row 1:  [B] ───> │ J │ ───> [Y]
 row 2:  [C] ───> └───┘ ───> [Z]
 ```
 
-### Mistakes the builder does not catch
+### What the builder checks
 
-A combine always looks at the row **directly above**. Rows that share a worker must be next to each other. The builder checks very little else, so watch out for these:
+`...Above()` always looks at the row **directly above**, so rows that share a worker must be next to each other. Every `...Above()` call is checked while you build. If the row above has no worker of the right kind there, building stops with a `DataPipeException` that says where and what it found:
 
-- **The row above is too short.** If there is no worker at that position in the row above, `joinerCombine()` fails with a plain `IndexOutOfBoundsException` while you build.
-- **The row above has a reader at that position.** `joinerCombine()` then connects to that **reader** instead of a joiner. There is **no error**. The reader gets an extra input, the new row's output pipe is never written, and the row's own reader receives nothing. You can spot it in `displayNet()`: a reader (`R`) in the middle of a row.
+```
+row 1, position 2: joinerAbove() found reader "R" above, expected a joiner
+row 1, position 2: joinerAbove() found nothing above, row 0 is shorter
+row 2, position 1: joinerAbove() found an empty place above (noJoiner()), there is no joiner to reuse
+```
 
-  ```
-  row 0:  W A --> R R[0]
-  row 1:  W B --> R R[1] --> R Y        <- R is a reader, but it sits where a joiner should be
-  ```
+Rows and positions count from 0, and position 0 is the writer.
 
-Always run `displayNet()` after adding combines and check that every `J` is where you expect it.
+What the builder **can't** know is what you meant. A `joiner(...)` where you wanted `joinerAbove()` builds a valid network with one joiner too many. Run `displayNet()` after you build and check that every worker you expect to cover several rows is drawn as one box.
 
-## 8. Idle: an empty placeholder
+## 8. No: an empty place
 
 ### The short version
 
-Every row must start with a writer and end with a reader. Sometimes a row has **no real source** or **no real destination**. You then put an **idle** worker there as a placeholder.
+Every row starts with a writer and ends with a reader. Sometimes a row has **no source**, **no destination**, or **nothing to do** at some position. You then leave that place empty with `noWriter()`, `noReader()` or `noJoiner()`.
 
-### What exactly an idle worker is
+### What exactly an empty place is
 
-An idle worker is a **real worker whose code is empty**. Each idle call:
+An empty place is **not a worker**. Nothing runs there, and it takes no thread. It shows up in `displayNet()` as `(none)`, so the picture and the positions stay the same.
 
-1. creates a **new** worker named `Idle`, with its own thread. It shows up in `displayNet()` as `Idle`;
-2. connects its pipes exactly like a normal worker would.
+The worker next to it still gets a stream for that row, because that is how the index rule works. That stream simply does nothing:
 
-When the network runs, the idle worker's code returns at once, without reading or writing anything. The library then does what it does for **every** worker that finishes: it **closes all of that worker's pipes**. That closing is the only thing an idle worker really does, and it has two effects:
+- **Reading from an empty place** gives **"end of data"** at once. The first `read()` returns `-1`, and `transferTo()` copies nothing.
+- **Writing into an empty place** works, but the bytes go nowhere. They are dropped, however many you write. Nothing fails, and nothing waits.
 
-- **On its output pipes:** the next worker sees **"end of data"** at once. Its first `read()` returns `-1`, and `transferTo()` copies nothing.
-- **On its input pipes:** the pipe is closed on the reading side. Whoever writes into it gets **`IOException: Pipe closed`**. If the write happens to land just before the close, the bytes are **silently thrown away** instead. Either way, the data is lost.
-
-Every idle call creates a **separate** idle worker. They are not shared, and two `writerIdle()` calls make two idle writers.
-
-### The three idle workers
-
-| Call           | Inputs                        | Outputs                          | Use it when…                                                       |
-|----------------|-------------------------------|----------------------------------|--------------------------------------------------------------------|
-| `writerIdle()` | none                          | **empty**: next worker sees end of data at once | a row has **no source**, because its data comes from a combined worker later in the row |
-| `joinerIdle()` | **closed**: never write to it | **empty**: next worker sees end of data at once | a row has **nothing to do at this position**, but needs to reach a combine further right |
-| `readerIdle()` | **closed**: never write to it | none                             | a row has **no destination**, because its data was already taken by a combined worker earlier in the row |
+| Call         | The worker before it…                | The worker after it…                 | Use it when…                                                       |
+|--------------|--------------------------------------|--------------------------------------|--------------------------------------------------------------------|
+| `noWriter()` | (none)                               | reads an **empty** stream            | a row has **no source**, because its data comes from a worker that covers several rows, later in the row |
+| `noJoiner()` | writes into **nowhere**              | reads an **empty** stream            | a row has **nothing to do at this position**, but needs to reach a `joinerAbove()` further right |
+| `noReader()` | writes into **nowhere**              | (none)                               | a row has **no destination**, because its data was already taken by a worker that covers several rows, earlier in the row |
 
 So:
 
-- `writerIdle()` = **an empty source**.
-- `readerIdle()` = **a closed drain**. Nothing may be sent into it.
-- `joinerIdle()` = **both**: a closed drain on the left and an empty source on the right. It **does not pass data through**.
+- `noWriter()` = **an empty source**.
+- `noReader()` = **a drain to nowhere**.
+- `noJoiner()` = **both**: a drain to nowhere on the left and an empty source on the right. It **does not pass data through**.
 
 ### Why a row with nothing in it?
 
-Because **a combined worker only gets an extra pipe if there is a row for that pipe**. Pipes always live in rows.
+Because **a worker only gets an extra pipe if there is a row for that pipe**. Pipes always live in rows.
 
-A joiner that splits one stream into two needs a second output, so it needs a second row. That row has no source of its own, so it starts with `writerIdle()`:
+A joiner that splits one stream into two needs a second output, so it needs a second row. That row has no source of its own, so it starts with `noWriter()`:
 
 ```
 row 0:  [source] ───> ┌───────┐ ───> [X]
                       │ split │
-row 1:  (idle)   ───> └───────┘ ───> [Y]
+row 1:  (none)   ───> └───────┘ ───> [Y]
 ```
 
-`split` gets `in[1]` from the idle writer. It is empty, so `split` simply ignores it.
+`split` gets `in[1]` for row 1. It is empty, so `split` simply ignores it.
 
-A joiner that merges two streams into one has a second output it does not need. That row has no destination, so it ends with `readerIdle()`:
+A joiner that merges two streams into one has a second output it does not need. That row has no destination, so it ends with `noReader()`:
 
 ```
 row 0:  [A] ───> ┌───────┐ ───> [X]
                  │ merge │
-row 1:  [B] ───> └───────┘ ───> (idle)
+row 1:  [B] ───> └───────┘ ───> (none)
 ```
 
-`merge` must **never** write to `out[1]`, because that pipe goes to the idle reader.
+`merge` doesn't need to write to `out[1]`. If it does, those bytes are dropped.
 
-### Example: `joinerIdle()`
+### Example: `noJoiner()`
 
-Here `split` is at position 2. Row 1 has no source and nothing to do at position 1, but it must reach position 2 to combine with `split`. `writerIdle()` and `joinerIdle()` fill the gap:
+Here `split` is at position 2. Row 1 has no source and nothing to do at position 1, but it must reach position 2 to use `joinerAbove()`. `noWriter()` and `noJoiner()` fill the gap:
 
 ```
 row 0:  [A]    ───> [J1]   ───> ┌───────┐ ───> [X]
                                 │ split │
-row 1:  (idle) ───> (idle) ───> └───────┘ ───> [Y]
+row 1:  (none) ───> (none) ───> └───────┘ ───> [Y]
 ```
 
 ```java
 DataPipes.init()
          .writer("A", a).joiner("J1", j1).joiner("split", split).reader("X", x)
-         .writerIdle()  .joinerIdle()    .joinerCombine()       .reader("Y", y)
+         .noWriter()    .noJoiner()      .joinerAbove()         .reader("Y", y)
          .done()
          .displayNet()
          .doStream();
 ```
 
 ```
-row 0:  W A    --> J J1   --> J split[0] --> R X
-row 1:  W Idle --> J Idle --> J split[1] --> R Y
+row 0:  W A      --> J J1     --> +---------+ --> R X
+                                  | J split |
+row 1:  W (none) --> J (none) --> +---------+ --> R Y
 ```
 
-`split` gets `in[1]` from the idle joiner. It is empty: the first `read()` returns `-1`.
+`split` gets `in[1]` for row 1. It is empty: the first `read()` returns `-1`.
 
-**Don't** use `joinerIdle()` to pass data through. In a row like `[B] ───> (idle) ───> ...`, B's data goes into a closed pipe and is lost. To pass data through unchanged, use a real joiner that copies `in[0]` to `out[0]`.
+**Don't** use `noJoiner()` to pass data through. In a row like `[B] ───> (none) ───> ...`, B's data is dropped. To pass data through unchanged, use a real joiner that copies `in[0]` to `out[0]`.
 
-### Idle workers cost a thread
+### Empty places cost nothing
 
-Idle workers are real workers, so each one uses a thread from the pool. This matters when you pass your own thread pool to `doStream(executor)`: count the idle workers too.
+Empty places are not workers, so they take no thread. When you pass your own thread pool to `doStream(executor)`, count only the real workers.
 
 ## 9. Split: one source, two destinations
 
@@ -434,7 +429,7 @@ A joiner reads one stream and sends every byte to two readers.
 ```
 row 0:  [hello] ───> ┌─────┐ ───> [print]
                      │ dup │
-row 1:  (idle)  ───> └─────┘ ───> [print]
+row 1:  (none)  ───> └─────┘ ───> [print]
 ```
 
 ```java
@@ -452,20 +447,21 @@ StreamsJoinerFI dup = (in, out) -> {
 
 DataPipes.init()
          .writer("hello", text("hello")).joiner("dup", dup).reader("print", print)
-         .writerIdle()                  .joinerCombine()  .reader("print", print)
+         .noWriter()                    .joinerAbove()    .reader("print", print)
          .done()
          .displayNet()
          .doStream();
 ```
 
 ```
-row 0:  W hello --> J dup[0] --> R print
-row 1:  W Idle  --> J dup[1] --> R print
+row 0:  W hello  --> +-------+ --> R print
+                     | J dup |
+row 1:  W (none) --> +-------+ --> R print
 ```
 
-- Row 1 has no real source, so it starts with `writerIdle()`.
-- `joinerCombine()` makes `dup` cover row 1 as well, which gives `dup` a second output, `out[1]`.
-- `dup` also gets a second input, `in[1]`, from the idle writer. It is empty, so `dup` ignores it.
+- Row 1 has no real source, so it starts with `noWriter()`.
+- `joinerAbove()` makes `dup` cover row 1 as well, which gives `dup` a second output, `out[1]`.
+- `dup` also gets a second input, `in[1]`, for row 1. Row 1 has no writer, so it is empty, and `dup` ignores it.
 
 It prints `hello` twice.
 
@@ -476,7 +472,7 @@ The opposite of a split. Two writers, and a joiner that mixes their bytes into o
 ```
 row 0:  [hello] ───> ┌─────┐ ───> [print]
                      │ zip │
-row 1:  [hello] ───> └─────┘ ───> (idle)
+row 1:  [hello] ───> └─────┘ ───> (none)
 ```
 
 ```java
@@ -496,18 +492,18 @@ StreamsJoinerFI zip = (in, out) -> {
 
 DataPipes.init()
          .writer("hello", text("hello")).joiner("zip", zip).reader("print", print)
-         .writer("hello", text("hello")).joinerCombine()  .readerIdle()
+         .writer("hello", text("hello")).joinerAbove()    .noReader()
          .done()
          .doStream();
 ```
 
 Prints `hheelllloo`.
 
-Row 1 has no real destination, so it ends with `readerIdle()`. `zip` must never write to `out[1]`, because that pipe goes to the idle reader.
+Row 1 has no real destination, so it ends with `noReader()`. `zip` doesn't need to write to `out[1]`; anything written there is dropped.
 
 ## 11. Swap: data moves between rows
 
-A combined joiner can send each byte to whichever row it wants. This one sends bytes alternately to the top and bottom outputs:
+A joiner that covers several rows can send each byte to whichever row it wants. This one sends bytes alternately to the top and bottom outputs:
 
 ```
 row 0:  ["AFCH"] ───> ┌──────┐ ───> [r1]    prints ABCD
@@ -534,14 +530,14 @@ StreamsJoinerFI swap = (in, out) -> {
 
 DataPipes.init()
          .writer("w1", text("AFCH")).joiner("swap", swap).reader("r1", print)
-         .writer("w2", text("EBGD")).joinerCombine()    .reader("r2", print)
+         .writer("w2", text("EBGD")).joinerAbove()      .reader("r2", print)
          .done()
          .doStream();
 ```
 
-## 12. Combines in more than one position
+## 12. `...Above()` in more than one position
 
-Each position decides on its own whether to start a new worker or combine with the one above. This lets you build trees. Here, four writers are merged in pairs, and then all together:
+Each position decides on its own whether to start a new worker or reuse the one above. This lets you build trees. Here, four writers are merged in pairs, and then all together:
 
 ```
 row 0:  [ABCD] ───> ┌────┐ ───> ┌─────┐ ───> [r]
@@ -580,26 +576,29 @@ StreamsJoinerFI concatAll = (in, out) -> {
 
 DataPipes.init()
          .writer("ABCD", text("ABCD")).joiner("m1", concatPair).joiner("ALL", concatAll).reader("r", print)
-         .writer("EFGH", text("EFGH")).joinerCombine()         .joinerCombine()          .reader("r", print)
-         .writer("IJKL", text("IJKL")).joiner("m2", concatPair).joinerCombine()          .reader("r", print)
-         .writer("MNOP", text("MNOP")).joinerCombine()         .joinerCombine()          .reader("r", print)
+         .writer("EFGH", text("EFGH")).joinerAbove()           .joinerAbove()            .reader("r", print)
+         .writer("IJKL", text("IJKL")).joiner("m2", concatPair).joinerAbove()            .reader("r", print)
+         .writer("MNOP", text("MNOP")).joinerAbove()           .joinerAbove()            .reader("r", print)
          .done()
          .displayNet()
          .doStream();
 ```
 
 ```
-row 0:  W ABCD --> J m1[0] --> J ALL[0] --> R r
-row 1:  W EFGH --> J m1[1] --> J ALL[1] --> R r
-row 2:  W IJKL --> J m2[0] --> J ALL[2] --> R r
-row 3:  W MNOP --> J m2[1] --> J ALL[3] --> R r
+row 0:  W ABCD --> +------+ --> +-------+ --> R r
+                   | J m1 |     |       |
+row 1:  W EFGH --> +------+ --> |       | --> R r
+                                | J ALL |
+row 2:  W IJKL --> +------+ --> |       | --> R r
+                   | J m2 |     |       |
+row 3:  W MNOP --> +------+ --> +-------+ --> R r
 ```
 
-Look at row 2. In position 1 it calls `joiner(...)`, which starts a **new** joiner `m2`. In position 2 it calls `joinerCombine()`, which **continues** `ALL`.
+Look at row 2. In position 1 it calls `joiner(...)`, which starts a **new** joiner `m2`. In position 2 it calls `joinerAbove()`, which **continues** `ALL`.
 
 The first reader prints `ABCDEFGHIJKLMNOP`. The other three get nothing.
 
-> **Tip:** the `...Idle` and `...Combine` methods also accept a `String` that is ignored. You can use it as padding so the rows line up under each other in your code, for example `.joinerCombine("------")`.
+> **Tip:** the `no...()` and `...Above()` methods also accept a `String` that is ignored. You can use it as padding so the rows line up under each other in your code, for example `.joinerAbove("------")`. Code formatters keep a string, but they remove extra spaces.
 
 ---
 
@@ -718,7 +717,7 @@ public final class OrderPipeline {
 
     // ---------- joiners ----------
 
-    // Reads every input, one after another (idle inputs are simply empty).
+    // Reads every input, one after another (an input from a noWriter() row is simply empty).
     // Good lines  -> out[0]
     // Bad lines   -> the last output
     static final StreamsJoinerFI VALIDATE = (in, out) -> {
@@ -794,7 +793,7 @@ public final class OrderPipeline {
 
 Two things worth noticing:
 
-- `VALIDATE` reads **all** of its inputs, one after another, and sends bad lines to its **last** output. Written this way, the same code works whether it covers 2 rows or 3, and whether an input is a real file or an idle placeholder. An idle input is just empty.
+- `VALIDATE` reads **all** of its inputs, one after another, and sends bad lines to its **last** output. Written this way, the same code works whether it covers 2 rows or 3, and whether an input is a real file or an empty place (`noWriter()`). An empty input is just empty.
 - Every worker catches `IOException` and throws the library's exception for its kind (`WriteException`, `JoinException`, `ReadException`). That is how errors reach you. See [section 20](#20-when-something-goes-wrong).
 
 ## 15. Step 1: archive the orders
@@ -831,14 +830,14 @@ Now we put `validate` before `gzip`. `validate` has **two** outputs: good lines 
 
 A second output needs a second row. That row has no source of its own; its data comes from `validate`. So:
 
-- start row 1 with `writerIdle()`, a placeholder writer;
-- use `joinerCombine()` so that `validate` also covers row 1;
+- start row 1 with `noWriter()`: row 1 has no source;
+- use `joinerAbove()` so that `validate` also covers row 1;
 - end row 1 with the rejects file.
 
 ```
 row 0:  [orders] ───> ┌──────────┐ ───> [gzip] ───> [archive]
                       │ validate │
-row 1:  (idle)   ───> └──────────┘ ───> [rejects]
+row 1:  (none)   ───> └──────────┘ ───> [rejects]
 ```
 
 ```java
@@ -847,8 +846,8 @@ DataPipes.init()
              .joiner("validate", VALIDATE)
              .joiner("gzip", GZIP)
              .reader("archive", fileSink(dir.resolve("orders-valid.csv.gz")))
-         .writerIdle()
-             .joinerCombine()                 // validate also covers row 1
+         .noWriter()
+             .joinerAbove()                   // validate also covers row 1
              .reader("rejects", fileSink(dir.resolve("orders-rejected.csv")))
          .done()
          .displayNet()
@@ -856,8 +855,9 @@ DataPipes.init()
 ```
 
 ```
-row 0:  W orders --> J validate[0] --> J gzip    --> R archive
-row 1:  W Idle   --> J validate[1] --> R rejects
+row 0:  W orders --> +------------+ --> J gzip    --> R archive
+                     | J validate |
+row 1:  W (none) --> +------------+ --> R rejects
 ```
 
 `validate` now has 2 inputs and 2 outputs:
@@ -865,7 +865,7 @@ row 1:  W Idle   --> J validate[1] --> R rejects
 | Stream   | Row | What it is                     |
 |----------|-----|--------------------------------|
 | `in[0]`  | 0   | the EU orders                  |
-| `in[1]`  | 1   | the idle writer (empty)        |
+| `in[1]`  | 1   | no writer (empty)              |
 | `out[0]` | 0   | good lines, to `gzip`          |
 | `out[1]` | 1   | bad lines, to `rejects`        |
 
@@ -877,16 +877,16 @@ Notice that row 1 is shorter than row 0. That's fine: rows don't need to be the 
 
 The good lines must now go to **two** places: the archive and the summary. We add `tee` after `validate`. It copies every line to two outputs.
 
-`tee` needs a second row for its second output. Row 1 is right below, so `tee` combines into row 1, and row 1 now ends with the summary.
+`tee` needs a second row for its second output. Row 1 is right below, so `tee` also covers row 1 (`joinerAbove()`), and row 1 now ends with the summary.
 
-The rejects then need their own row, so they move to a new row 2. `validate` combines into row 2 as well.
+The rejects then need their own row, so they move to a new row 2. `validate` covers row 2 as well.
 
 ```
 row 0:  [orders] ───> ┌──────────┐ ───> ┌─────┐ ───> [gzip] ───> [archive]
                       │          │      │ tee │
-row 1:  (idle)   ───> │ validate │ ───> └─────┘ ───> [summary]
+row 1:  (none)   ───> │ validate │ ───> └─────┘ ───> [summary]
                       │          │
-row 2:  (idle)   ───> └──────────┘ ───> [rejects]
+row 2:  (none)   ───> └──────────┘ ───> [rejects]
 ```
 
 ```java
@@ -896,12 +896,12 @@ DataPipes.init()
              .joiner("tee", TEE)
              .joiner("gzip", GZIP)
              .reader("archive", fileSink(dir.resolve("orders-valid.csv.gz")))
-         .writerIdle()
-             .joinerCombine()                 // validate covers row 1
-             .joinerCombine()                 // tee covers row 1
+         .noWriter()
+             .joinerAbove()                   // validate covers row 1
+             .joinerAbove()                   // tee covers row 1
              .reader("summary", SUMMARY)
-         .writerIdle()
-             .joinerCombine()                 // validate covers row 2
+         .noWriter()
+             .joinerAbove()                   // validate covers row 2
              .reader("rejects", fileSink(dir.resolve("orders-rejected.csv")))
          .done()
          .displayNet()
@@ -909,9 +909,11 @@ DataPipes.init()
 ```
 
 ```
-row 0:  W orders --> J validate[0] --> J tee[0]  --> J gzip    --> R archive
-row 1:  W Idle   --> J validate[1] --> J tee[1]  --> R summary
-row 2:  W Idle   --> J validate[2] --> R rejects
+row 0:  W orders --> +------------+ --> +-------+ --> J gzip    --> R archive
+                     |            |     | J tee |
+row 1:  W (none) --> | J validate | --> +-------+ --> R summary
+                     |            |
+row 2:  W (none) --> +------------+ --> R rejects
 ```
 
 `validate` now covers 3 rows:
@@ -919,8 +921,8 @@ row 2:  W Idle   --> J validate[2] --> R rejects
 | Stream   | Row | What it is                                           |
 |----------|-----|------------------------------------------------------|
 | `in[0]`  | 0   | the EU orders                                        |
-| `in[1]`  | 1   | idle (empty)                                         |
-| `in[2]`  | 2   | idle (empty)                                         |
+| `in[1]`  | 1   | no writer (empty)                                    |
+| `in[2]`  | 2   | no writer (empty)                                    |
 | `out[0]` | 0   | good lines, to `tee`                                 |
 | `out[1]` | 1   | goes to `tee`'s `in[1]`. `VALIDATE` writes nothing here. |
 | `out[2]` | 2   | bad lines, to `rejects` (still the last one)         |
@@ -934,20 +936,20 @@ And `tee` covers 2 rows:
 | `out[0]` | 0   | to `gzip`, then to the archive     |
 | `out[1]` | 1   | to `summary`                       |
 
-**Why is the summary in row 1 and not row 2?** A combine always joins the row directly above. `tee` is in row 0, so its second row has to be row 1. If the rejects were in row 1, `tee` could not reach the summary.
+**Why is the summary in row 1 and not row 2?** `...Above()` always looks at the row directly above. `tee` is in row 0, so its second row has to be row 1. If the rejects were in row 1, `tee` could not reach the summary.
 
 `VALIDATE` didn't change at all. It still sends bad lines to its last output, which is now `out[2]`.
 
 ## 18. Step 4: add the US orders
 
-Look at the diagram from step 3: row 1 starts with an idle writer, and `validate` already reads `in[1]`. Adding the US file is just a matter of **replacing that placeholder with a real writer**. Nothing else changes.
+Look at the diagram from step 3: row 1 has no writer (`noWriter()`), and `validate` already reads `in[1]`. Adding the US file is just a matter of **putting a real writer in that empty place**. Nothing else changes.
 
 ```
 row 0:  [eu-orders] ───> ┌──────────┐ ───> ┌─────┐ ───> [gzip] ───> [archive]
                          │          │      │ tee │
 row 1:  [us-orders] ───> │ validate │ ───> └─────┘ ───> [summary]
                          │          │
-row 2:  (idle)      ───> └──────────┘ ───> [rejects]
+row 2:  (none)      ───> └──────────┘ ───> [rejects]
 ```
 
 The final `main`:
@@ -963,11 +965,11 @@ public static void main(String[] args) throws DataPipeException {
                  .joiner("gzip", GZIP)
                  .reader("archive", fileSink(dir.resolve("orders-valid.csv.gz")))
              .writer("us-orders", fileSource(dir.resolve("orders-us.csv")))
-                 .joinerCombine()                    // validate continues into this row
-                 .joinerCombine()                    // tee continues into this row
+                 .joinerAbove()                      // validate continues into this row
+                 .joinerAbove()                      // tee continues into this row
                  .reader("summary", SUMMARY)
-             .writerIdle()                           // no third source: placeholder
-                 .joinerCombine()                    // validate continues into this row too
+             .noWriter()                             // no third source: validate reads an empty stream here
+                 .joinerAbove()                      // validate continues into this row too
                  .reader("rejects", fileSink(dir.resolve("orders-rejected.csv")))
              .done()
              .displayNet()
@@ -984,9 +986,11 @@ java OrderPipeline ./data
 Output:
 
 ```
-row 0:  W eu-orders --> J validate[0] --> J tee[0]  --> J gzip    --> R archive
-row 1:  W us-orders --> J validate[1] --> J tee[1]  --> R summary
-row 2:  W Idle      --> J validate[2] --> R rejects
+row 0:  W eu-orders --> +------------+ --> +-------+ --> J gzip    --> R archive
+                        |            |     | J tee |
+row 1:  W us-orders --> | J validate | --> +-------+ --> R summary
+                        |            |
+row 2:  W (none)    --> +------------+ --> R rejects
 
 CA  42.00
 DE  49.90
@@ -1114,29 +1118,29 @@ The pool **must be able to run all workers at the same time**. Our order pipelin
 | You want to…                                 | Call                                 |
 |----------------------------------------------|--------------------------------------|
 | start a new row with a new source            | `writer(name, fi)`                   |
-| start a new row with no source               | `writerIdle()`                       |
-| start a new row, same writer as row above    | `writerCombine()`                    |
+| start a new row with no source               | `noWriter()`                         |
+| start a new row, same writer as row above    | `writerAbove()`                      |
 | add a new step to the row                    | `joiner(name, fi)`                   |
-| add a step that does nothing                 | `joinerIdle()`                       |
-| continue the joiner above into this row      | `joinerCombine()`                    |
+| add a step that does nothing                 | `noJoiner()`                         |
+| continue the joiner above into this row      | `joinerAbove()`                      |
 | end the row with a new destination           | `reader(name, fi)`                   |
-| end the row with no destination              | `readerIdle()`                       |
-| end the row, same reader as row above        | `readerCombine()`                    |
+| end the row with no destination              | `noReader()`                         |
+| end the row, same reader as row above        | `readerAbove()`                      |
 | finish building                              | `done()`                             |
 
 **Rules**
 
 1. A row is `writer → joiners (zero or more) → reader`.
-2. `...Combine()` creates no new worker. It reuses one from the row **directly above**: `writerCombine()` gets 1 more output, `joinerCombine()` (same position) gets 1 more input and 1 more output, and `readerCombine()` gets 1 more input.
+2. `...Above()` creates no new worker. It reuses one from the row **directly above**: `writerAbove()` gets 1 more output, `joinerAbove()` (same position) gets 1 more input and 1 more output, and `readerAbove()` gets 1 more input.
 3. For a worker that covers several rows, `in[i]` and `out[i]` belong to its i-th row, counted from its top row and starting at 0.
-4. An idle worker is a real worker with empty code. When it finishes, its pipes are closed: its outputs give "end of data" at once, and its inputs reject writes. Never write to a pipe that goes to an idle joiner or idle reader.
+4. `no...()` leaves an empty place: no worker, no thread. Reading from it gives "end of data" at once; writing into it drops the bytes. It does not pass data through.
 5. Rows that share a worker must be next to each other.
-6. The first row can't use `...Idle` or `...Combine`. The compiler stops you.
+6. The first row can't use `no...()` or `...Above()`. The compiler stops you.
 
 **Before running a new network**
 
 - [ ] Draw it. Mark which workers cover more than one row.
-- [ ] Run `displayNet()` and compare it with your drawing: every row, every `W` / `J` / `R`, and every `[i]` index.
+- [ ] Run `displayNet()` and compare it with your drawing: every row, every `W` / `J` / `R`, and every box: which rows it covers.
 - [ ] Check every `in[i]` and `out[i]` against rule 3.
 - [ ] Make sure no worker can get stuck waiting for another (see [section 19](#19-why-this-pipeline-does-not-get-stuck)).
 - [ ] Throw `WriteException`, `JoinException` or `ReadException`, never unchecked exceptions.

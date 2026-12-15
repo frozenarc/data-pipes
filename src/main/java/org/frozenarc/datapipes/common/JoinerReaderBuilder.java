@@ -29,58 +29,59 @@ public interface JoinerReaderBuilder extends JoinerReaderFirstPipeBuilder {
     JoinerReaderBuilder joiner(String name, StreamsJoinerFI joinerFI) throws DataPipeException;
 
     /**
-     * The method returns idle joiner, this could be used when next and/or previous worker going to work on non-idle pipe and about to spread data onto multiple streams
-     * @param _a the alignment parameter only available to arrange one worker below above one, so whole structure would become easy to verify.
-     * @return instance of JoinerReaderBuilder, so only joining and reading related method would be exposed
-     * @throws DataPipeException e
+     * No joiner in this row: what the previous worker writes for this row is discarded, the next worker reads an empty stream.
+     * No worker and no thread is created.
+     * @return instance of JoinerReaderBuilder
      */
-    JoinerReaderBuilder joinerIdle(String _a) throws DataPipeException;
+    JoinerReaderBuilder noJoiner();
 
     /**
-     * The method returns idle joiner, this could be used when next and/or previous worker going to work on non-idle pipe and about to spread data onto multiple streams
-     * @return instance of JoinerReaderBuilder, so only joining and reading related method would be exposed
-     * @throws DataPipeException e
+     * Same as noJoiner()
+     * @param _a the alignment parameter only available to arrange one worker below above one
+     * @return instance of JoinerReaderBuilder
      */
-    JoinerReaderBuilder joinerIdle() throws DataPipeException;
+    JoinerReaderBuilder noJoiner(String _a);
 
     /**
-     * The method combines current joiner to above one so pipe would go through that joiner, so above joiner can cross transfer data.
-     * @return instance of JoinerReaderBuilder, so only joining and reading related method would be exposed
-     * @throws DataPipeException e
+     * The joiner at the same position in the row above also joins this row: it gets one more input and one more output stream.
+     * @return instance of JoinerReaderBuilder
+     * @throws DataPipeException when there is no joiner at the same position in the row above
      */
-    JoinerReaderBuilder joinerCombine() throws DataPipeException;
+    JoinerReaderBuilder joinerAbove() throws DataPipeException;
 
     /**
-     * The method combines current joiner to above one so pipe would go through that joiner, so above joiner can cross transfer data.
-     * @param _a the alignment parameter only available to arrange one worker below above one, so whole structure would become easy to verify.
-     * @return instance of JoinerReaderBuilder, so only joining and reading related method would be exposed
-     * @throws DataPipeException e
+     * Same as joinerAbove()
+     * @param _a the alignment parameter only available to arrange one worker below above one
+     * @return instance of JoinerReaderBuilder
+     * @throws DataPipeException when there is no joiner at the same position in the row above
      */
-    JoinerReaderBuilder joinerCombine(String _a) throws DataPipeException;
+    JoinerReaderBuilder joinerAbove(String _a) throws DataPipeException;
 
     /**
-     * The method returns idle reader, this could be used when previous worker going to work on non-idle pipe and about to converge data onto few streams
-     * @param _a the alignment parameter only available to arrange one worker below above one, so whole structure would become easy to verify.
-     * @return instance of WriterFinisherBuilder, so only writing and finishing related method would be exposed
+     * No reader in this row: what the previous worker writes for this row is discarded. No worker and no thread is created.
+     * @return instance of WriterFinisherBuilder
      */
-    WriterFinisherBuilder readerIdle(String _a);
+    WriterFinisherBuilder noReader();
 
     /**
-     * The method returns idle reader, this could be used when previous worker going to work on non-idle pipe and about to converge data onto few streams
-     * @return instance of WriterFinisherBuilder, so only writing and finishing related method would be exposed
+     * Same as noReader()
+     * @param _a the alignment parameter only available to arrange one worker below above one
+     * @return instance of WriterFinisherBuilder
      */
-    WriterFinisherBuilder readerIdle();
+    WriterFinisherBuilder noReader(String _a);
 
     /**
-     * The method combines current reader to above one so pipe would go through that reader, so above reader can cross transfer data.
-     * @return instance of WriterFinisherBuilder, so only writing and finishing related method would be exposed
+     * The reader of the row above also reads this row: it gets one more input stream.
+     * @return instance of WriterFinisherBuilder
+     * @throws DataPipeException when the row above has no reader to reuse
      */
-    WriterFinisherBuilder readerCombine();
+    WriterFinisherBuilder readerAbove() throws DataPipeException;
 
     /**
-     * The method combines current reader to above one so pipe would go through that reader, so above reader can cross transfer data.
-     * @param _a the alignment parameter only available to arrange one worker below above one, so whole structure would become easy to verify.
-     * @return instance of WriterFinisherBuilder, so only writing and finishing related method would be exposed
+     * Same as readerAbove()
+     * @param _a the alignment parameter only available to arrange one worker below above one
+     * @return instance of WriterFinisherBuilder
+     * @throws DataPipeException when the row above has no reader to reuse
      */
-    WriterFinisherBuilder readerCombine(String _a);
+    WriterFinisherBuilder readerAbove(String _a) throws DataPipeException;
 }
