@@ -1,11 +1,11 @@
-<h1 align="center">data-pipes</h1>
+# data-pipes
 
-<p align="center">
+<p>
   <b>Turn a slow, memory-hungry batch job into a set of steps that all run at the same time.</b><br>
   Read once. Process in parallel. Send results to many places. Keep memory use flat.
 </p>
 
-<p align="center">
+<p>
   <img alt="Java 25+" src="https://img.shields.io/badge/Java-25%2B-orange">
   <img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-blue">
   <img alt="Dependencies: SLF4J only" src="https://img.shields.io/badge/dependencies-SLF4J%20only-brightgreen">
@@ -25,7 +25,7 @@
           8 steps · 8 threads · every file read exactly once · a few KB of buffers
 ```
 
-<p align="center"><i>A real pipeline from the <a href="TUTORIAL.md">tutorial</a>. Every box runs at the same time.</i></p>
+<p><i>A real pipeline from the <a href="TUTORIAL.md">tutorial</a>. Every box runs at the same time.</i></p>
 
 ---
 
@@ -147,7 +147,7 @@ Independent pipelines in one call, all running in parallel, with one place to co
 
 ---
 
-<p align="center">
+<p>
   <b>🚀 <a href="GETTING_STARTED.md">GETTING STARTED</a></b>: install it and run your first pipeline in minutes<br>
   <b>📘 <a href="TUTORIAL.md">TUTORIAL</a></b>: <code>...Above()</code>, <code>no...()</code>, and the order pipeline above built step by step
 </p>
