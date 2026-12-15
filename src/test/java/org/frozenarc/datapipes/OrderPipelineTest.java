@@ -160,22 +160,16 @@ public class OrderPipelineTest {
         Path input = Paths.get(getClass().getResource("/orders").toURI());
         Path output = Files.createTempDirectory("orders-out");
 
+        Path euOrders = input.resolve("orders-eu.csv");
+        Path usOrders = input.resolve("orders-us.csv");
+
         Path archive = output.resolve("orders-valid.csv.gz");
         Path rejected = output.resolve("orders-rejected.csv");
 
         DataPipes.init()
-                 .writer("eu-orders", fileSource(input.resolve("orders-eu.csv")))
-                     .joiner("validate", VALIDATE)
-                     .joiner("tee", TEE)
-                     .joiner("gzip", GZIP)
-                     .reader("archive", fileSink(archive))
-                 .writer("us-orders", fileSource(input.resolve("orders-us.csv")))
-                     .joinerAbove()                      // validate continues into this row
-                     .joinerAbove()                      // tee continues into this row
-                     .reader("summary", SUMMARY)
-                 .noWriter()                             // no third source: validate reads an empty stream here
-                     .joinerAbove()                      // validate continues into this row too
-                     .reader("rejects", fileSink(rejected))
+                 .writer("eu-orders", fileSource(euOrders)).joiner("validate", VALIDATE).joiner("tee", TEE)         .joiner("gzip", GZIP).reader("archive", fileSink(archive))
+                 .writer("us-orders", fileSource(usOrders)).joinerAbove()               .joinerAbove()              .reader("summary", SUMMARY)
+                 .noWriter()                               .joinerAbove()               .reader("rejects", fileSink(rejected))
                  .done()
                  .displayNet()
                  .doStream();

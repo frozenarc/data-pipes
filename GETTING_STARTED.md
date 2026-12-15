@@ -249,7 +249,7 @@ try {
 }
 ```
 
-Always throw `WriteException`, `JoinException` or `ReadException` from your workers, never unchecked exceptions. The [tutorial](TUTORIAL.md#20-when-something-goes-wrong) explains why.
+Always throw `WriteException`, `JoinException` or `ReadException` from your workers, never unchecked exceptions. The [tutorial](TUTORIAL.md#16-when-something-goes-wrong) explains why.
 
 ---
 
@@ -257,9 +257,10 @@ Always throw `WriteException`, `JoinException` or `ReadException` from your work
 
 | You want to…                                         | Read                                                              |
 |------------------------------------------------------|-------------------------------------------------------------------|
-| run several pipelines side by side                   | [Tutorial §6: Many rows](TUTORIAL.md#6-many-rows)                 |
-| split, merge or route data between rows             | [Tutorial §7: Above](TUTORIAL.md#7-above-one-worker-more-than-one-row) |
-| fill a row that has no source or no destination      | [Tutorial §8: No](TUTORIAL.md#8-no-an-empty-place)                 |
-| see a real project built step by step                | [Tutorial Part 3: the order pipeline](TUTORIAL.md#13-the-story)   |
-| avoid pipelines that get stuck                       | [Tutorial §19: Deadlocks](TUTORIAL.md#19-why-this-pipeline-does-not-get-stuck) |
+| look up a term (pipe, row, position, box, ...)       | [Tutorial: Key terms](TUTORIAL.md#key-terms)                      |
+| run several pipelines side by side                   | [Tutorial §5: Many rows](TUTORIAL.md#5-many-rows)                 |
+| split, merge or route data between rows             | [Tutorial §6: Above](TUTORIAL.md#6-above-one-worker-more-than-one-row) |
+| fill a row that has no source or no destination      | [Tutorial §7: No](TUTORIAL.md#7-no-an-empty-place)                 |
+| see a real project built step by step                | [Tutorial Part 3: the order pipeline](TUTORIAL.md#9-the-story)   |
+| avoid pipelines that get stuck                       | [Tutorial §15: Deadlocks](TUTORIAL.md#15-why-this-pipeline-does-not-get-stuck) |
 | run the order pipeline right now                     | `mvn test -Dtest=OrderPipelineTest`                                |

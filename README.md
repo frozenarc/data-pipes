@@ -158,13 +158,13 @@ Independent pipelines in one call, all running in parallel, with one place to co
 
 ### Workers
 
-| Worker     | What it does                    | Method you write                             | Throws           |
-|------------|---------------------------------|----------------------------------------------|------------------|
-| **Writer** | Produces data. The start.       | `writeTo(OutputStream[] out)`                | `WriteException` |
-| **Joiner** | Takes data in, sends data out.  | `join(InputStream[] in, OutputStream[] out)` | `JoinException`  |
-| **Reader** | Consumes data. The end.         | `readFrom(InputStream[] in)`                 | `ReadException`  |
+| Worker     | What it does                                                         | Method you write                             | Throws           |
+|------------|----------------------------------------------------------------------|----------------------------------------------|------------------|
+| **Writer** | Puts data into the network. The start.                               | `writeTo(OutputStream[] out)`                | `WriteException` |
+| **Joiner** | Joins the pipe before it to the pipe after it; works on the data.    | `join(InputStream[] in, OutputStream[] out)` | `JoinException`  |
+| **Reader** | Takes data out of the network. The end.                              | `readFrom(InputStream[] in)`                 | `ReadException`  |
 
-Pass a lambda plus a name, or a class that implements `StreamsWriter`, `StreamsJoiner` or `StreamsReader`.
+Pass a lambda plus a name, or a class that implements `StreamsWriter`, `StreamsJoiner` or `StreamsReader`. Every term (worker, pipe, row, position, box, ...) is explained with a small example in [Key terms](TUTORIAL.md#key-terms).
 
 ### Rows
 

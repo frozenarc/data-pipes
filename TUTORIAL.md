@@ -1,9 +1,9 @@
 # data-pipes Tutorial
 
-This tutorial has three parts:
+This tutorial starts with [Key terms](#key-terms): every word it uses, each with a small example. Then it has three parts:
 
 - **Part 1: Basics.** What the library does, and your first pipe.
-- **Part 2: Above and No.** The two ideas that let rows talk to each other, shown with small examples.
+- **Part 2: Above and No.** The two ideas that let rows talk to each other, explained with diagrams.
 - **Part 3: A real project.** We build an order-processing pipeline step by step. Most of the tutorial is here.
 
 All code runs on Java 25+.
@@ -16,12 +16,201 @@ Every network in this tutorial has a diagram. They all use the same symbols:
 
 ```
 [name]       a worker
-(none)       an empty place: no worker there (see section 8)
+(none)       an empty place: no worker there (see section 7)
 ───>         a pipe: bytes flow left to right
 
 ┌──────┐
 │ name │     one worker that covers several rows
 └──────┘
+```
+
+---
+
+## Key terms
+
+Every word this tutorial uses, in the order you meet them, each with a small example. The numbered sections explain them in more detail.
+
+### Network
+
+Everything you build between `init()` and `done()`: the workers and the pipes between them. One `doStream()` call runs the whole network.
+
+```java
+DataPipes net = DataPipes.init()
+                         .writer("hello", hello).reader("print", print)
+                         .done();
+net.doStream();
+```
+
+### Worker
+
+One step of the work. You give it as a lambda plus a name, or as a class. Every worker runs on its own thread, at the same time as the others. There are three kinds: **writer**, **joiner** and **reader**.
+
+### Writer
+
+Puts data **into** the network. It reads a file, a database query, an HTTP body, or makes the data itself, and writes the bytes to `out`.
+
+```java
+StreamsWriterFI hello = out -> {
+    try {
+        out[0].write("hello".getBytes());
+    } catch (IOException e) {
+        throw new WriteException(e);
+    }
+};
+```
+
+### Joiner
+
+**Joins the pipe before it to the pipe after it.** It reads what the previous worker sent from `in`, does something with it, and writes the result to `out` for the next worker. "Something" can be anything: filter, convert, validate, compress, split, merge, or just copy.
+
+```java
+StreamsJoinerFI gzip = (in, out) -> {
+    try {
+        GZIPOutputStream zip = new GZIPOutputStream(out[0]);
+        in[0].transferTo(zip);
+        zip.finish();
+    } catch (IOException e) {
+        throw new JoinException(e);
+    }
+};
+```
+
+### Reader
+
+Takes data **out of** the network. It reads from `in` and writes the data somewhere else: a file, a database, an upload, the console.
+
+```java
+StreamsReaderFI print = in -> {
+    try {
+        in[0].transferTo(System.out);
+    } catch (IOException e) {
+        throw new ReadException(e);
+    }
+};
+```
+
+### Pipe
+
+The connection between two workers. Bytes written to one worker's `out` come out of the next worker's `in`. A pipe holds only **1 KB**: when it is full, the worker writing into it waits until the other side reads. That is why memory stays small however big the data is.
+
+When a worker returns, the library closes its pipes, and the next worker's read returns `-1`: **end of data**. You never close streams yourself.
+
+**Always read until `-1`.** If a worker stops reading early, the worker before it fills the pipe and waits forever.
+
+```java
+byte[] buf = new byte[8192];
+int n;
+while ((n = in[0].read(buf)) != -1) {
+    out[0].write(buf, 0, n);
+}
+```
+
+### Row
+
+One line of the network: **a writer, then zero or more joiners, then a reader**. Each `.writer(...)` starts a new row below the previous one.
+
+```java
+DataPipes.init()
+         .writer("a", a).joiner("j", j).reader("x", x)   // row 0
+         .writer("b", b).reader("y", y)                  // row 1
+         .done();
+```
+
+```
+row 0:  W a --> J j --> R x
+row 1:  W b --> R y
+```
+
+### Position
+
+Where a worker stands in its row, counted from 0. The writer is at position 0, the first joiner at position 1, and so on. In row 0 above, `j` is at position 1 and `x` at position 2. `joinerAbove()` uses it: it reuses the joiner at the **same position** in the row above.
+
+### `in[]` and `out[]`
+
+The streams a worker gets: **one for each row the worker covers**. Most workers cover one row, so they use only `in[0]` and `out[0]`. When a worker covers more rows (see Above, next), `in[i]` and `out[i]` belong to its i-th row, counted from its top row and starting at 0.
+
+```java
+StreamsJoinerFI split = (in, out) -> {
+    // out[0]: the top row, out[1]: the row below
+};
+```
+
+### Above
+
+`writerAbove()`, `joinerAbove()` and `readerAbove()` do **not** create a new worker. They reuse the worker from the **row directly above** and give it one more pipe for this row. That is how one worker covers several rows, and how data is split and merged. [Section 6](#6-above-one-worker-more-than-one-row) explains it in detail.
+
+```java
+DataPipes.init()
+         .writer("eu", eu).reader("all", all)   // row 0
+         .writer("us", us).readerAbove()        // row 1: "all" reads eu from in[0] and us from in[1]
+         .done();
+```
+
+### Empty place
+
+`noWriter()`, `noJoiner()` and `noReader()` leave a place in a row empty: **no worker and no thread**. Reading from an empty place gives "end of data" at once; writing into one drops the bytes. Use them when a row exists only to carry another worker's extra input or output. [Section 7](#7-no-an-empty-place) explains it in detail.
+
+```java
+DataPipes.init()
+         .writer("source", source).joiner("split", split).reader("x", x)
+         .noWriter().joinerAbove().reader("y", y)   // row 1 has no source: it only carries split's out[1]
+         .done();
+```
+
+### Alignment string
+
+Every `no...()` and `...Above()` method also takes a `String` that is ignored. Use it as padding, so rows line up under each other in your code. Code formatters remove extra spaces, but they keep a string.
+
+```java
+.writer("source", source).joiner("split", split).reader("x", x)
+.noWriter("------------").joinerAbove("-------").reader("y", y)
+```
+
+### Box
+
+How `displayNet()` draws a worker that covers several rows: **once**, as one box across those rows. Its top row uses `in[0]` / `out[0]`, the next row `in[1]` / `out[1]`. In the drawing, `W`, `J` and `R` stand for writer, joiner and reader, and `(none)` is an empty place.
+
+```
+row 0:  W source --> +---------+ --> R x
+                     | J split |
+row 1:  W (none) --> +---------+ --> R y
+```
+
+### `displayNet()`
+
+Prints the network so you can check the wiring before you run it. See [section 4](#4-checking-your-network-with-displaynet).
+
+```java
+DataPipes.init()
+         /* ... rows ... */
+         .done()
+         .displayNet()
+         .doStream();
+```
+
+### `doStream()`
+
+Runs the network: it starts every worker on its own thread and waits until all of them have finished. `doStream(executor)` uses your own thread pool instead; it must have a thread for every worker ([section 18](#18-using-your-own-thread-pool)).
+
+### Errors
+
+Inside a worker, wrap errors in its own exception: `WriteException`, `JoinException` or `ReadException`. The library stops the neighbours and `doStream()` throws one `DataPipeException`: the first error is its cause, the others are suppressed. Building throws `DataPipeException` too, for example when an `...Above()` call finds no worker of the right kind above.
+
+```java
+try {
+    net.doStream();
+} catch (DataPipeException e) {
+    Throwable first = e.getCause();
+    Throwable[] others = e.getSuppressed();
+}
+```
+
+### `closeAllPipedStreams()`
+
+Closes every pipe in the network. The waiting workers fail and `doStream()` returns. Use it to stop a network that is stuck, for example from a timeout ([section 17](#17-a-safety-timeout)).
+
+```java
+net.closeAllPipedStreams();
 ```
 
 ---
@@ -40,175 +229,64 @@ You describe the steps and how they connect. The library creates the threads and
 
 Each step is a **worker**. There are three kinds:
 
-| Worker     | What it does                    | You write                                    |
-|------------|---------------------------------|----------------------------------------------|
-| **Writer** | Produces data. The start.       | `writeTo(OutputStream[] out)`                |
-| **Joiner** | Takes data in, sends data out.  | `join(InputStream[] in, OutputStream[] out)` |
-| **Reader** | Consumes data. The end.         | `readFrom(InputStream[] in)`                 |
+| Worker     | What it does                                                         | You write                                    |
+|------------|----------------------------------------------------------------------|----------------------------------------------|
+| **Writer** | Puts data into the network. The start.                               | `writeTo(OutputStream[] out)`                |
+| **Joiner** | Joins the pipe before it to the pipe after it; works on the data.    | `join(InputStream[] in, OutputStream[] out)` |
+| **Reader** | Takes data out of the network. The end.                              | `readFrom(InputStream[] in)`                 |
 
 A worker only sees plain Java `InputStream`s and `OutputStream`s. You can read and write them any way you like: text, CSV, JSON, gzip and so on.
 
 They are arrays because one worker can be connected to more than one pipe. Part 2 shows how that happens.
 
-## 3. Your first pipe
+You give a worker either as a lambda plus a name, or as a class that implements `StreamsWriter`, `StreamsJoiner` or `StreamsReader` (the class gives its name through `name()`). A class is handy when a worker needs settings. The order pipeline in Part 3 uses lambdas.
+
+## 3. A row
+
+The smallest network is one **row**: a writer, then zero or more joiners, then a reader.
 
 ```
-[hello] ───> [copy] ───> [print]
+[orders] ───> [gzip] ───> [archive]
 ```
 
-```java
-import org.frozenarc.datapipes.DataPipes;
-import org.frozenarc.datapipes.joiner.JoinException;
-import org.frozenarc.datapipes.joiner.StreamsJoinerFI;
-import org.frozenarc.datapipes.reader.ReadException;
-import org.frozenarc.datapipes.reader.StreamsReaderFI;
-import org.frozenarc.datapipes.writer.StreamsWriterFI;
-import org.frozenarc.datapipes.writer.WriteException;
-
-import java.io.IOException;
-
-public class HelloPipe {
-
-    public static void main(String[] args) throws Exception {
-
-        StreamsWriterFI hello = out -> {
-            try {
-                out[0].write("hello".getBytes());
-            } catch (IOException e) {
-                throw new WriteException(e);
-            }
-        };
-
-        StreamsJoinerFI copy = (in, out) -> {
-            try {
-                in[0].transferTo(out[0]);
-            } catch (IOException e) {
-                throw new JoinException(e);
-            }
-        };
-
-        StreamsReaderFI print = in -> {
-            try {
-                in[0].transferTo(System.out);
-                System.out.println();
-            } catch (IOException e) {
-                throw new ReadException(e);
-            }
-        };
-
-        DataPipes.init()
-                 .writer("hello", hello).joiner("copy", copy).reader("print", print)
-                 .done()
-                 .displayNet()
-                 .doStream();
-    }
-}
-```
-
-What happens:
-
-- `init()` starts a new network.
-- `.writer(...).joiner(...).reader(...)` is one **row**. A row always starts with a writer and ends with a reader. It can have any number of joiners in between, including none.
-- `done()` ends the building.
-- `displayNet()` prints the network so you can check it.
-- `doStream()` runs it and waits until every worker has finished.
+Data enters at the writer, passes through each joiner, and leaves at the reader. All three workers run at the same time, so reading, compressing and saving overlap.
 
 You don't close any streams yourself. When a worker returns, the library closes its streams. That is how the next worker learns that the data has ended.
 
+[Step 1 of Part 3](#11-step-1-archive-the-orders) builds exactly this row.
+
 ## 4. Checking your network with `displayNet()`
 
-The example above prints:
+`displayNet()` prints the network before it runs. For the row above:
 
 ```
-row 0:  W hello --> J copy --> R print
+row 0:  W orders --> J gzip --> R archive
 ```
 
-Each line is one row. Each worker is shown with a letter for its kind (`W` writer, `J` joiner, `R` reader) and its name. Once a worker covers more than one row (Part 2), it is drawn once, as a box across those rows. That is explained in [section 7](#7-above-one-worker-more-than-one-row).
+Each line is one row. Each worker is shown with a letter for its kind (`W` writer, `J` joiner, `R` reader) and its name. Once a worker covers more than one row (Part 2), it is drawn once, as a box across those rows. That is explained in [section 6](#6-above-one-worker-more-than-one-row).
 
 Always look at this output before you run a new network. If it doesn't match your drawing, the network is not wired the way you think. [GETTING_STARTED](GETTING_STARTED.md#4-check-the-wiring-with-displaynet) has more on reading it.
-
-## 5. Writing workers as classes
-
-Lambdas are short. When a worker needs settings, a small class can be clearer:
-
-```java
-import org.frozenarc.datapipes.joiner.JoinException;
-import org.frozenarc.datapipes.joiner.StreamsJoiner;
-
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-
-final class PrefixJoiner implements StreamsJoiner {
-
-    private final byte[] prefix;
-
-    PrefixJoiner(String prefix) {
-        this.prefix = prefix.getBytes();
-    }
-
-    @Override
-    public void join(InputStream[] in, OutputStream[] out) throws JoinException {
-        try {
-            out[0].write(prefix);
-            in[0].transferTo(out[0]);
-        } catch (IOException e) {
-            throw new JoinException(e);
-        }
-    }
-
-    @Override
-    public String name() {
-        return "prefix";
-    }
-}
-```
-
-```java
-DataPipes.init()
-         .writer("hello", hello).joiner(new PrefixJoiner(">> ")).reader("print", print)
-         .done()
-         .doStream();
-```
 
 ---
 
 # Part 2: Above and No
 
-## 6. Many rows
+This part explains the two ideas with diagrams only. Part 3 puts them into code.
+
+## 5. Many rows
 
 Calling `.writer(...)` again after a `.reader(...)` starts a new row below the previous one.
 
 ```
-row 0:  [hello]   ───> [copy] ───> [print]
-row 1:  [bonjour] ───> [copy] ───> [print]
-row 2:  [tag]     ───> [copy] ───> [print]
+row 0:  [eu-orders] ───> [gzip] ───> [eu-archive]
+row 1:  [us-orders] ───> [gzip] ───> [us-archive]
 ```
 
-```java
-static StreamsWriterFI text(String s) {
-    return out -> {
-        try {
-            out[0].write(s.getBytes());
-        } catch (IOException e) {
-            throw new WriteException(e);
-        }
-    };
-}
-
-DataPipes.init()
-         .writer("hello",   text("hello"))  .joiner("copy", copy).reader("print", print)
-         .writer("bonjour", text("bonjour")).joiner("copy", copy).reader("print", print)
-         .writer("tag",     text("tag"))    .joiner("copy", copy).reader("print", print)
-         .done()
-         .doStream();
-```
-
-That gives 9 workers and 9 threads. The rows don't know about each other; they just run at the same time.
+That gives 6 workers and 6 threads. These rows don't know about each other; they just run at the same time.
 
 Rows that never touch each other aren't very interesting. **`...Above()`** is how rows share data.
 
-## 7. Above: one worker, more than one row
+## 6. Above: one worker, more than one row
 
 ### The short version
 
@@ -217,10 +295,7 @@ Rows that never touch each other aren't very interesting. **`...Above()`** is ho
 
 That worker is still **one** worker. It runs **once**, on **one** thread, but now it has more pipes.
 
-```java
-.writer("A", a).joiner("J", j).reader("X", x)   // row 0: creates J
-.writer("B", b).joinerAbove() .reader("Y", y)   // row 1: the J above, not a new joiner
-```
+Here row 0 creates `J` with `joiner(...)`, and row 1 calls `joinerAbove()` at the same position, so `J` covers both rows:
 
 ```
 row 0:  [A] ───> ┌───┐ ───> [X]
@@ -265,25 +340,11 @@ Building the example above one call at a time:
 | `.joiner("J", j)` (row 0)  | `in[0]` from A, `out[0]` to X                         |
 | `.joinerAbove()` (row 1)   | `in[0]` from A, **`in[1]` from B**, `out[0]` to X, **`out[1]` to Y** |
 
-When the network runs, `J`'s code is called **once** with both arrays:
-
-```java
-StreamsJoinerFI j = (in, out) -> {
-    // in.length  == 2   -> in[0] is row 0 (from A), in[1] is row 1 (from B)
-    // out.length == 2   -> out[0] is row 0 (to X),  out[1] is row 1 (to Y)
-};
-```
-
-Your code decides what to do with them: copy, merge, split, swap, ignore. The library only does the wiring.
+When the network runs, `J`'s code is called **once**, with 2 inputs and 2 outputs. Your code decides what to do with them: copy, merge, split, swap, ignore. The library only does the wiring.
 
 ### The three in pictures
 
 **`writerAbove()`**: one writer sends data into several rows.
-
-```java
-.writer("W", w).reader("X", x)
-.writerAbove() .reader("Y", y)        // W gets out[1]
-```
 
 ```
 row 0:  ┌───┐ ───> [X]          W writes out[0] for X
@@ -291,14 +352,9 @@ row 0:  ┌───┐ ───> [X]          W writes out[0] for X
 row 1:  └───┘ ───> [Y]
 ```
 
-**`joinerAbove()`**: one joiner sits across several rows. It always gets an input **and** an output for the new row, so a joiner that covers several rows always has as many inputs as outputs.
+**`joinerAbove()`**: one joiner sits across several rows, as in the `J` example above. It always gets an input **and** an output for the new row, so a joiner that covers several rows always has as many inputs as outputs.
 
 **`readerAbove()`**: one reader takes data from several rows.
-
-```java
-.writer("A", a).reader("R", r)
-.writer("B", b).readerAbove()        // R gets in[1]
-```
 
 ```
 row 0:  [A] ───> ┌───┐          R reads in[0] from A
@@ -310,18 +366,12 @@ row 1:  [B] ───> └───┘
 
 Each `...Above()` adds **one** row. To cover 3 rows, call it twice; to cover 4 rows, three times:
 
-```java
-.writer("A", a).joiner("J", j).reader("X", x)
-.writer("B", b).joinerAbove() .reader("Y", y)    // J: 2 inputs, 2 outputs
-.writer("C", c).joinerAbove() .reader("Z", z)    // J: 3 inputs, 3 outputs
-```
-
 ```
 row 0:  [A] ───> ┌───┐ ───> [X]
                  │   │
-row 1:  [B] ───> │ J │ ───> [Y]
+row 1:  [B] ───> │ J │ ───> [Y]        J: 2 inputs, 2 outputs
                  │   │
-row 2:  [C] ───> └───┘ ───> [Z]
+row 2:  [C] ───> └───┘ ───> [Z]        J: 3 inputs, 3 outputs
 ```
 
 ### What the builder checks
@@ -338,7 +388,7 @@ Rows and positions count from 0, and position 0 is the writer.
 
 What the builder **can't** know is what you meant. A `joiner(...)` where you wanted `joinerAbove()` builds a valid network with one joiner too many. Run `displayNet()` after you build and check that every worker you expect to cover several rows is drawn as one box.
 
-## 8. No: an empty place
+## 7. No: an empty place
 
 ### The short version
 
@@ -391,22 +441,7 @@ row 1:  [B] ───> └───────┘ ───> (none)
 
 ### Example: `noJoiner()`
 
-Here `split` is at position 2. Row 1 has no source and nothing to do at position 1, but it must reach position 2 to use `joinerAbove()`. `noWriter()` and `noJoiner()` fill the gap:
-
-```
-row 0:  [A]    ───> [J1]   ───> ┌───────┐ ───> [X]
-                                │ split │
-row 1:  (none) ───> (none) ───> └───────┘ ───> [Y]
-```
-
-```java
-DataPipes.init()
-         .writer("A", a).joiner("J1", j1).joiner("split", split).reader("X", x)
-         .noWriter()    .noJoiner()      .joinerAbove()         .reader("Y", y)
-         .done()
-         .displayNet()
-         .doStream();
-```
+Here `split` is at position 2. Row 1 has no source and nothing to do at position 1, but it must reach position 2 to use `joinerAbove()`. `noWriter()` and `noJoiner()` fill the gap. `displayNet()` shows:
 
 ```
 row 0:  W A      --> J J1     --> +---------+ --> R X
@@ -422,88 +457,33 @@ row 1:  W (none) --> J (none) --> +---------+ --> R Y
 
 Empty places are not workers, so they take no thread. When you pass your own thread pool to `doStream(executor)`, count only the real workers.
 
-## 9. Split: one source, two destinations
+## 8. What you can build
 
-A joiner reads one stream and sends every byte to two readers.
+A joiner that covers several rows gets all of their inputs and outputs, and its code decides where each byte goes. That is enough to build these shapes. Part 3 uses a split and a merge for real.
+
+### Split: one source, two destinations
+
+`dup` reads `in[0]` and writes every byte to both `out[0]` and `out[1]`. Row 1 has no source, so it starts with `noWriter()`; its input `in[1]` is empty and `dup` ignores it.
 
 ```
 row 0:  [hello] ───> ┌─────┐ ───> [print]
-                     │ dup │
+                     │ dup │                  both readers get "hello"
 row 1:  (none)  ───> └─────┘ ───> [print]
 ```
 
-```java
-StreamsJoinerFI dup = (in, out) -> {
-    try {
-        int b;
-        while ((b = in[0].read()) != -1) {
-            out[0].write(b);
-            out[1].write(b);
-        }
-    } catch (IOException e) {
-        throw new JoinException(e);
-    }
-};
+### Merge: two sources, one destination
 
-DataPipes.init()
-         .writer("hello", text("hello")).joiner("dup", dup).reader("print", print)
-         .noWriter()                    .joinerAbove()    .reader("print", print)
-         .done()
-         .displayNet()
-         .doStream();
-```
+`zip` reads one byte from each input in turn and writes both to `out[0]`. Row 1 has no destination, so it ends with `noReader()`.
 
 ```
-row 0:  W hello  --> +-------+ --> R print
-                     | J dup |
-row 1:  W (none) --> +-------+ --> R print
-```
-
-- Row 1 has no real source, so it starts with `noWriter()`.
-- `joinerAbove()` makes `dup` cover row 1 as well, which gives `dup` a second output, `out[1]`.
-- `dup` also gets a second input, `in[1]`, for row 1. Row 1 has no writer, so it is empty, and `dup` ignores it.
-
-It prints `hello` twice.
-
-## 10. Merge: two sources, one destination
-
-The opposite of a split. Two writers, and a joiner that mixes their bytes into one output.
-
-```
-row 0:  [hello] ───> ┌─────┐ ───> [print]
+row 0:  [hello] ───> ┌─────┐ ───> [print]     prints "hheelllloo"
                      │ zip │
 row 1:  [hello] ───> └─────┘ ───> (none)
 ```
 
-```java
-StreamsJoinerFI zip = (in, out) -> {
-    try {
-        int a, b;
-        do {
-            a = in[0].read();
-            b = in[1].read();
-            if (a != -1) out[0].write(a);
-            if (b != -1) out[0].write(b);
-        } while (a != -1 || b != -1);
-    } catch (IOException e) {
-        throw new JoinException(e);
-    }
-};
+### Swap: data moves between rows
 
-DataPipes.init()
-         .writer("hello", text("hello")).joiner("zip", zip).reader("print", print)
-         .writer("hello", text("hello")).joinerAbove()    .noReader()
-         .done()
-         .doStream();
-```
-
-Prints `hheelllloo`.
-
-Row 1 has no real destination, so it ends with `noReader()`. `zip` doesn't need to write to `out[1]`; anything written there is dropped.
-
-## 11. Swap: data moves between rows
-
-A joiner that covers several rows can send each byte to whichever row it wants. This one sends bytes alternately to the top and bottom outputs:
+`swap` sends each byte to whichever row it wants. Here it sends bytes alternately to the top and bottom outputs:
 
 ```
 row 0:  ["AFCH"] ───> ┌──────┐ ───> [r1]    prints ABCD
@@ -511,78 +491,9 @@ row 0:  ["AFCH"] ───> ┌──────┐ ───> [r1]    prints A
 row 1:  ["EBGD"] ───> └──────┘ ───> [r2]    prints EFGH
 ```
 
-```java
-StreamsJoinerFI swap = (in, out) -> {
-    try {
-        int a, b;
-        boolean straight = true;
-        do {
-            a = in[0].read();
-            b = in[1].read();
-            if (a != -1) out[straight ? 0 : 1].write(a);
-            if (b != -1) out[straight ? 1 : 0].write(b);
-            straight = !straight;
-        } while (a != -1 || b != -1);
-    } catch (IOException e) {
-        throw new JoinException(e);
-    }
-};
+### A tree: `...Above()` in more than one position
 
-DataPipes.init()
-         .writer("w1", text("AFCH")).joiner("swap", swap).reader("r1", print)
-         .writer("w2", text("EBGD")).joinerAbove()      .reader("r2", print)
-         .done()
-         .doStream();
-```
-
-## 12. `...Above()` in more than one position
-
-Each position decides on its own whether to start a new worker or reuse the one above. This lets you build trees. Here, four writers are merged in pairs, and then all together:
-
-```
-row 0:  [ABCD] ───> ┌────┐ ───> ┌─────┐ ───> [r]
-                    │ m1 │      │     │
-row 1:  [EFGH] ───> └────┘ ───> │     │ ───> [r]
-                                │ ALL │
-row 2:  [IJKL] ───> ┌────┐ ───> │     │ ───> [r]
-                    │ m2 │      │     │
-row 3:  [MNOP] ───> └────┘ ───> └─────┘ ───> [r]
-```
-
-```java
-// in[0] then in[1], into out[0]
-StreamsJoinerFI concatPair = (in, out) -> {
-    try {
-        in[0].transferTo(out[0]);
-        in[1].transferTo(out[0]);
-    } catch (IOException e) {
-        throw new JoinException(e);
-    }
-};
-
-// ALL covers 4 rows:
-//   in[0] = m1's out[0]   (has ABCDEFGH)
-//   in[1] = m1's out[1]   (empty)
-//   in[2] = m2's out[0]   (has IJKLMNOP)
-//   in[3] = m2's out[1]   (empty)
-StreamsJoinerFI concatAll = (in, out) -> {
-    try {
-        in[0].transferTo(out[0]);
-        in[2].transferTo(out[0]);
-    } catch (IOException e) {
-        throw new JoinException(e);
-    }
-};
-
-DataPipes.init()
-         .writer("ABCD", text("ABCD")).joiner("m1", concatPair).joiner("ALL", concatAll).reader("r", print)
-         .writer("EFGH", text("EFGH")).joinerAbove()           .joinerAbove()            .reader("r", print)
-         .writer("IJKL", text("IJKL")).joiner("m2", concatPair).joinerAbove()            .reader("r", print)
-         .writer("MNOP", text("MNOP")).joinerAbove()           .joinerAbove()            .reader("r", print)
-         .done()
-         .displayNet()
-         .doStream();
-```
+Each position decides on its own whether to start a new worker or reuse the one above. Here four writers are merged in pairs by `m1` and `m2`, and then all together by `ALL`:
 
 ```
 row 0:  W ABCD --> +------+ --> +-------+ --> R r
@@ -594,17 +505,13 @@ row 2:  W IJKL --> +------+ --> |       | --> R r
 row 3:  W MNOP --> +------+ --> +-------+ --> R r
 ```
 
-Look at row 2. In position 1 it calls `joiner(...)`, which starts a **new** joiner `m2`. In position 2 it calls `joinerAbove()`, which **continues** `ALL`.
-
-The first reader prints `ABCDEFGHIJKLMNOP`. The other three get nothing.
-
-> **Tip:** the `no...()` and `...Above()` methods also accept a `String` that is ignored. You can use it as padding so the rows line up under each other in your code, for example `.joinerAbove("------")`. Code formatters keep a string, but they remove extra spaces.
+Look at row 2. At position 1 it calls `joiner(...)`, which starts a **new** joiner `m2`. At position 2 it calls `joinerAbove()`, which **continues** `ALL`. The first reader gets `ABCDEFGHIJKLMNOP`; the other three get nothing.
 
 ---
 
 # Part 3: A real project, the order pipeline
 
-## 13. The story
+## 9. The story
 
 An online shop gets two order exports every night, one from Europe and one from the US. Each line is one order:
 
@@ -642,7 +549,7 @@ In real life these files can be several gigabytes. We don't want to load them in
 
 We'll build the pipeline in four steps. Each step adds one thing.
 
-## 14. The workers
+## 10. The workers
 
 First, all the workers we'll need. They are small, and each does one job. All the steps below use these same workers. Only the wiring changes.
 
@@ -794,9 +701,9 @@ public final class OrderPipeline {
 Two things worth noticing:
 
 - `VALIDATE` reads **all** of its inputs, one after another, and sends bad lines to its **last** output. Written this way, the same code works whether it covers 2 rows or 3, and whether an input is a real file or an empty place (`noWriter()`). An empty input is just empty.
-- Every worker catches `IOException` and throws the library's exception for its kind (`WriteException`, `JoinException`, `ReadException`). That is how errors reach you. See [section 20](#20-when-something-goes-wrong).
+- Every worker catches `IOException` and throws the library's exception for its kind (`WriteException`, `JoinException`, `ReadException`). That is how errors reach you. See [section 16](#16-when-something-goes-wrong).
 
-## 15. Step 1: archive the orders
+## 11. Step 1: archive the orders
 
 Start simple: read the EU file, gzip it, save it.
 
@@ -806,17 +713,21 @@ row 0:  [orders] ───> [gzip] ───> [archive]
 
 ```java
 public static void main(String[] args) throws DataPipeException {
-    Path dir = Path.of(args.length > 0 ? args[0] : ".");
+    Path dir      = Path.of(args.length > 0 ? args[0] : ".");
+    Path euOrders = dir.resolve("orders-eu.csv");
+    Path usOrders = dir.resolve("orders-us.csv");
+    Path archive  = dir.resolve("orders-valid.csv.gz");
+    Path rejected = dir.resolve("orders-rejected.csv");
 
     DataPipes.init()
-             .writer("orders", fileSource(dir.resolve("orders-eu.csv")))
-                 .joiner("gzip", GZIP)
-                 .reader("archive", fileSink(dir.resolve("orders-valid.csv.gz")))
+             .writer("orders", fileSource(euOrders)).joiner("gzip", GZIP).reader("archive", fileSink(archive))
              .done()
              .displayNet()
              .doStream();
 }
 ```
+
+Each line between `init()` and `done()` is one row, so the code looks like the diagram. The paths stay the same in every step; from here on only the `DataPipes` part changes.
 
 ```
 row 0:  W orders --> J gzip --> R archive
@@ -824,7 +735,7 @@ row 0:  W orders --> J gzip --> R archive
 
 Three threads work together. Reading, compressing and writing all happen at the same time.
 
-## 16. Step 2: separate the bad orders
+## 12. Step 2: separate the bad orders
 
 Now we put `validate` before `gzip`. `validate` has **two** outputs: good lines go to the archive and bad lines go to the rejects file.
 
@@ -842,17 +753,14 @@ row 1:  (none)   ───> └──────────┘ ───> [rej
 
 ```java
 DataPipes.init()
-         .writer("orders", fileSource(dir.resolve("orders-eu.csv")))
-             .joiner("validate", VALIDATE)
-             .joiner("gzip", GZIP)
-             .reader("archive", fileSink(dir.resolve("orders-valid.csv.gz")))
-         .noWriter()
-             .joinerAbove()                   // validate also covers row 1
-             .reader("rejects", fileSink(dir.resolve("orders-rejected.csv")))
+         .writer("orders", fileSource(euOrders)).joiner("validate", VALIDATE).joiner("gzip", GZIP).reader("archive", fileSink(archive))
+         .noWriter()                            .joinerAbove()               .reader("rejects", fileSink(rejected))
          .done()
          .displayNet()
          .doStream();
 ```
+
+`joinerAbove()` sits right under `joiner("validate", ...)`: that is the joiner it reuses.
 
 ```
 row 0:  W orders --> +------------+ --> J gzip    --> R archive
@@ -873,7 +781,7 @@ row 1:  W (none) --> +------------+ --> R rejects
 
 Notice that row 1 is shorter than row 0. That's fine: rows don't need to be the same length.
 
-## 17. Step 3: add the summary
+## 13. Step 3: add the summary
 
 The good lines must now go to **two** places: the archive and the summary. We add `tee` after `validate`. It copies every line to two outputs.
 
@@ -891,18 +799,9 @@ row 2:  (none)   ───> └──────────┘ ───> [rej
 
 ```java
 DataPipes.init()
-         .writer("orders", fileSource(dir.resolve("orders-eu.csv")))
-             .joiner("validate", VALIDATE)
-             .joiner("tee", TEE)
-             .joiner("gzip", GZIP)
-             .reader("archive", fileSink(dir.resolve("orders-valid.csv.gz")))
-         .noWriter()
-             .joinerAbove()                   // validate covers row 1
-             .joinerAbove()                   // tee covers row 1
-             .reader("summary", SUMMARY)
-         .noWriter()
-             .joinerAbove()                   // validate covers row 2
-             .reader("rejects", fileSink(dir.resolve("orders-rejected.csv")))
+         .writer("orders", fileSource(euOrders)).joiner("validate", VALIDATE).joiner("tee", TEE).joiner("gzip", GZIP).reader("archive", fileSink(archive))
+         .noWriter()                            .joinerAbove()               .joinerAbove()     .reader("summary", SUMMARY)
+         .noWriter()                            .joinerAbove()               .reader("rejects", fileSink(rejected))
          .done()
          .displayNet()
          .doStream();
@@ -940,7 +839,7 @@ And `tee` covers 2 rows:
 
 `VALIDATE` didn't change at all. It still sends bad lines to its last output, which is now `out[2]`.
 
-## 18. Step 4: add the US orders
+## 14. Step 4: add the US orders
 
 Look at the diagram from step 3: row 1 has no writer (`noWriter()`), and `validate` already reads `in[1]`. Adding the US file is just a matter of **putting a real writer in that empty place**. Nothing else changes.
 
@@ -955,27 +854,16 @@ row 2:  (none)      ───> └──────────┘ ───> [
 The final `main`:
 
 ```java
-public static void main(String[] args) throws DataPipeException {
-    Path dir = Path.of(args.length > 0 ? args[0] : ".");
-
-    DataPipes.init()
-             .writer("eu-orders", fileSource(dir.resolve("orders-eu.csv")))
-                 .joiner("validate", VALIDATE)
-                 .joiner("tee", TEE)
-                 .joiner("gzip", GZIP)
-                 .reader("archive", fileSink(dir.resolve("orders-valid.csv.gz")))
-             .writer("us-orders", fileSource(dir.resolve("orders-us.csv")))
-                 .joinerAbove()                      // validate continues into this row
-                 .joinerAbove()                      // tee continues into this row
-                 .reader("summary", SUMMARY)
-             .noWriter()                             // no third source: validate reads an empty stream here
-                 .joinerAbove()                      // validate continues into this row too
-                 .reader("rejects", fileSink(dir.resolve("orders-rejected.csv")))
-             .done()
-             .displayNet()
-             .doStream();
-}
+DataPipes.init()
+         .writer("eu-orders", fileSource(euOrders)).joiner("validate", VALIDATE).joiner("tee", TEE)         .joiner("gzip", GZIP).reader("archive", fileSink(archive))
+         .writer("us-orders", fileSource(usOrders)).joinerAbove()               .joinerAbove()              .reader("summary", SUMMARY)
+         .noWriter()                               .joinerAbove()               .reader("rejects", fileSink(rejected))
+         .done()
+         .displayNet()
+         .doStream();
 ```
+
+The spaces only line the rows up, so each `joinerAbove()` sits under the joiner it reuses. If your code formatter removes them, use [alignment strings](#alignment-string) instead.
 
 Run it with the folder that has the two CSV files:
 
@@ -1019,7 +907,7 @@ US  99.99
 
 That's 8 workers and 8 threads. Each input file is read once, nothing is loaded fully into memory, and all three results are produced in the same run.
 
-## 19. Why this pipeline does not get stuck
+## 15. Why this pipeline does not get stuck
 
 Pipes are small, holding 1 KB each. When a pipe is full, the worker writing to it **waits** until someone reads from it. When it is empty, the worker reading from it waits until someone writes. Waiting is normal. Being stuck forever is the problem. That is a **deadlock**.
 
@@ -1040,10 +928,10 @@ out[1].write(bigData);                  in[0].transferTo(x);
 To avoid it:
 
 - read pipes in the **same order** they are written; or
-- **mix** them: handle a little of each pipe per loop (like `zip` and `swap` in Part 2); or
+- **mix** them: handle a little of each pipe per loop (like `zip` and `swap` in [section 8](#8-what-you-can-build)); or
 - give each pipe its **own reader worker** (like this order pipeline does).
 
-## 20. When something goes wrong
+## 16. When something goes wrong
 
 Say `orders-eu.csv` is missing. `fileSource` throws a `WriteException`. Then:
 
@@ -1068,7 +956,7 @@ Things to keep in mind:
 - **Always throw the library's exceptions** (`WriteException`, `JoinException`, `ReadException`). If a `RuntimeException` escapes a worker, the library treats its pipes as if the worker had finished normally. The next worker then sees a normal "end of data" and continues with incomplete data. `doStream()` throws a `CompletionException` instead of a `DataPipeException`.
 - That's why the workers above use `readLine()` loops and not `BufferedReader.lines()`: `lines()` wraps `IOException` in an unchecked `UncheckedIOException`.
 
-## 21. A safety timeout
+## 17. A safety timeout
 
 If you are not sure a network can never get stuck, add a timeout. `closeAllPipedStreams()` closes every pipe. The waiting workers then fail, and `doStream()` returns with a `DataPipeException`.
 
@@ -1094,7 +982,7 @@ try {
 }
 ```
 
-## 22. Using your own thread pool
+## 18. Using your own thread pool
 
 `doStream()` creates a thread pool with exactly one thread per worker and shuts it down at the end. To use your own pool:
 
@@ -1142,6 +1030,6 @@ The pool **must be able to run all workers at the same time**. Our order pipelin
 - [ ] Draw it. Mark which workers cover more than one row.
 - [ ] Run `displayNet()` and compare it with your drawing: every row, every `W` / `J` / `R`, and every box: which rows it covers.
 - [ ] Check every `in[i]` and `out[i]` against rule 3.
-- [ ] Make sure no worker can get stuck waiting for another (see [section 19](#19-why-this-pipeline-does-not-get-stuck)).
+- [ ] Make sure no worker can get stuck waiting for another (see [section 15](#15-why-this-pipeline-does-not-get-stuck)).
 - [ ] Throw `WriteException`, `JoinException` or `ReadException`, never unchecked exceptions.
 - [ ] If you pass your own thread pool, make sure it has at least as many threads as there are workers.
